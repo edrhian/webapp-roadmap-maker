@@ -9,6 +9,33 @@ const bundleSchema = z.object({
 export const exportJson = (roadmaps: Roadmap[]) =>
   JSON.stringify({ format: 'local-roadmaps', roadmaps }, null, 2);
 
+export const exportBytes = (roadmaps: Roadmap[]) => new TextEncoder().encode(exportJson(roadmaps)).length;
+
+/**
+ * Splits a library into bundles that each pass `parseImport`.
+ * Throws, returning nothing, if any bundle would not be importable.
+ */
+export function exportParts(roadmaps: Roadmap[]): string[] {
+  const groups: Roadmap[][] = [];
+  let size = 0;
+  for (const r of roadmaps) {
+    const own = exportBytes([r]); // summing these slightly overestimates a combined bundle
+    const group = groups.at(-1);
+    if (group && group.length < LIMITS.roadmaps && size + own <= LIMITS.fileBytes) {
+      group.push(r);
+      size += own;
+    } else {
+      groups.push([r]);
+      size = own;
+    }
+  }
+  return groups.map((g) => {
+    const json = exportJson(g);
+    parseImport(json);
+    return json;
+  });
+}
+
 /** Parses an untrusted file. Throws an Error with a readable message. */
 export function parseImport(raw: string): Roadmap[] {
   if (new TextEncoder().encode(raw).length > LIMITS.fileBytes) throw new Error('File is larger than 10 MB.');
