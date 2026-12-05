@@ -1,0 +1,97 @@
+import { useState, type FormEvent } from 'react';
+import Markdown from 'react-markdown';
+import { moveItem, removeItem, updateItem } from '../domain/logic';
+import { LIMITS, newId, safeUrl, type Item, type Resource, type Roadmap, type Status } from '../domain/model';
+import { Dialog } from './common';
+
+type Props = { item: Item; edit: (fn: (r: Roadmap) => Roadmap) => void; onClose: () => void };
+
+function ExternalLink({ href, children }: { href?: string; children?: React.ReactNode }) {
+  const url = href && safeUrl(href);
+  if (!url) return <span>{children}</span>;
+  // The real destination is always visible, so a friendly label can't disguise it.
+  return <><a href={url} target="_blank" rel="noopener noreferrer">{children}</a> <small className="host">({new URL(url).host})</small></>;
+}
+
+export function ItemPanel({ item, edit, onClose }: Props) {
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState('');
+  const patch = (p: Parameters<typeof updateItem>[2]) => edit((r) => updateItem(r, item.id, p));
+
+  function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const title = String(f.get('title')).trim();
+    if (!title) return setError('Title is required.');
+    patch({ title, description: String(f.get('description')) });
+    setError(''); setEditing(false);
+  }
+
+  function addResource(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const f = new FormData(form);
+    const label = String(f.get('label')).trim();
+    const raw = String(f.get('url')).trim();
+    const url = raw ? safeUrl(raw) : undefined;
+    if (!label) return setError('Give the resource a label.');
+    if (url === null) return setError('Use a full http:// or https:// link without a username or password.');
+    const res: Resource = { id: newId(), label, url, note: String(f.get('note')) || undefined };
+    patch({ resources: [...item.resources, res] });
+    setError(''); form.reset();
+  }
+
+  return (
+    <Dialog side title={item.title} onClose={onClose}>
+      <fieldset className="status">
+        <legend>Status</legend>
+        {(['unstarted', 'done', 'skipped'] as Status[]).map((s) => (
+          <button key={s} aria-pressed={item.status === s} onClick={() => patch({ status: s })}>{s}</button>
+        ))}
+      </fieldset>
+
+      {editing ? (
+        <form className="stack" onSubmit={save}>
+          <input name="title" aria-label="Title" defaultValue={item.title} maxLength={LIMITS.title} />
+          <textarea name="description" aria-label="Description (Markdown)" rows={8} defaultValue={item.description} maxLength={LIMITS.text} />
+          <button className="primary">Save</button>
+        </form>
+      ) : (
+        <section>
+          {/* No raw HTML (react-markdown default) and no images, which could be used for tracking. */}
+          {item.description ? <Markdown skipHtml disallowedElements={['img']} components={{ a: ExternalLink }}>{item.description}</Markdown> : <p>No description yet.</p>}
+        </section>
+      )}
+
+      <h3>Resources</h3>
+      <ul>
+        {item.resources.map((r) => (
+          <li key={r.id}>
+            {r.url ? <ExternalLink href={r.url}>{r.label}</ExternalLink> : <strong>{r.label}</strong>}
+            {r.note && <p>{r.note}</p>}
+            {editing && <button onClick={() => patch({ resources: item.resources.filter((x) => x.id !== r.id) })}>Remove</button>}
+          </li>
+        ))}
+      </ul>
+      {!item.resources.length && <p>None yet.</p>}
+      {editing && item.resources.length < LIMITS.resources && (
+        <form className="stack" onSubmit={addResource}>
+          <input name="label" placeholder="Label" aria-label="Resource label" maxLength={LIMITS.title} />
+          <input name="url" placeholder="https://… (optional)" aria-label="Resource link" maxLength={LIMITS.url} />
+          <input name="note" placeholder="Note (optional)" aria-label="Resource note" maxLength={LIMITS.text} />
+          <button>Add resource</button>
+        </form>
+      )}
+      {error && <p role="alert" className="warn">{error}</p>}
+
+      <div className="toolbar">
+        <button onClick={() => setEditing(!editing)}>{editing ? 'Stop editing' : 'Edit'}</button>
+        {editing && <>
+          <button onClick={() => edit((r) => moveItem(r, item.id, -1))}>Move up</button>
+          <button onClick={() => edit((r) => moveItem(r, item.id, 1))}>Move down</button>
+          <button className="danger" onClick={() => { if (confirm(`Delete "${item.title}"${item.children.length ? ' and its sub-nodes' : ''}?`)) { edit((r) => removeItem(r, item.id)); onClose(); } }}>Delete</button>
+        </>}
+      </div>
+    </Dialog>
+  );
+}
