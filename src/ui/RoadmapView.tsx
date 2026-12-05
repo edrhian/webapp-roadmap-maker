@@ -13,7 +13,9 @@ export function AddForm({ label, onAdd }: { label: string; onAdd: (title: string
     const title = String(new FormData(form).get('title')).trim();
     if (!title || saving.current) return;
     saving.current = true;
-    if (await onAdd(title)) form.reset();
+    const input = form.elements.namedItem('title') as HTMLInputElement;
+    // Don't clear a newer draft typed while this one was being saved.
+    if ((await onAdd(title)) && input.value.trim() === title) form.reset();
     saving.current = false;
   }
   return (

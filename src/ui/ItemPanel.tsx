@@ -17,6 +17,7 @@ export function ItemPanel({ item, edit, onClose }: Props) {
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState('');
   const saving = useRef(false);
+  const [busy, setBusy] = useState(false); // forms are read-only meanwhile, so no draft can be lost
   type Patch = Parameters<typeof updateItem>[2];
   /** `change` receives the item as currently stored, not as rendered in this tab. */
   const patch = (change: Patch | ((current: Item) => Patch)) =>
@@ -30,8 +31,10 @@ export function ItemPanel({ item, edit, onClose }: Props) {
   async function submitOnce(change: Parameters<typeof patch>[0], onSaved: () => void) {
     if (saving.current) return;
     saving.current = true;
+    setBusy(true);
     if (await patch(change)) { setError(''); onSaved(); }
     saving.current = false;
+    setBusy(false);
   }
 
   function save(e: FormEvent<HTMLFormElement>) {
@@ -66,9 +69,9 @@ export function ItemPanel({ item, edit, onClose }: Props) {
 
       {editing ? (
         <form className="stack" onSubmit={save}>
-          <input name="title" aria-label="Title" defaultValue={item.title} maxLength={LIMITS.title} />
-          <textarea name="description" aria-label="Description (Markdown)" rows={8} defaultValue={item.description} maxLength={LIMITS.text} />
-          <button className="primary">Save</button>
+          <input readOnly={busy} name="title" aria-label="Title" defaultValue={item.title} maxLength={LIMITS.title} />
+          <textarea readOnly={busy} name="description" aria-label="Description (Markdown)" rows={8} defaultValue={item.description} maxLength={LIMITS.text} />
+          <button className="primary" disabled={busy}>Save</button>
         </form>
       ) : (
         <section>
@@ -90,16 +93,16 @@ export function ItemPanel({ item, edit, onClose }: Props) {
       {!item.resources.length && <p>None yet.</p>}
       {editing && item.resources.length < LIMITS.resources && (
         <form className="stack" onSubmit={addResource}>
-          <input name="label" placeholder="Label" aria-label="Resource label" maxLength={LIMITS.title} />
-          <input name="url" placeholder="https://… (optional)" aria-label="Resource link" maxLength={LIMITS.url} />
-          <input name="note" placeholder="Note (optional)" aria-label="Resource note" maxLength={LIMITS.text} />
-          <button>Add resource</button>
+          <input readOnly={busy} name="label" placeholder="Label" aria-label="Resource label" maxLength={LIMITS.title} />
+          <input readOnly={busy} name="url" placeholder="https://… (optional)" aria-label="Resource link" maxLength={LIMITS.url} />
+          <input readOnly={busy} name="note" placeholder="Note (optional)" aria-label="Resource note" maxLength={LIMITS.text} />
+          <button disabled={busy}>Add resource</button>
         </form>
       )}
       {error && <p role="alert" className="warn">{error}</p>}
 
       <div className="toolbar">
-        <button onClick={() => setEditing(!editing)}>{editing ? 'Stop editing' : 'Edit'}</button>
+        <button disabled={busy} onClick={() => setEditing(!editing)}>{editing ? 'Stop editing' : 'Edit'}</button>
         {editing && <>
           <button onClick={() => edit((r) => moveItem(r, item.id, -1))}>Move up</button>
           <button onClick={() => edit((r) => moveItem(r, item.id, 1))}>Move down</button>

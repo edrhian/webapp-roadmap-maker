@@ -2,11 +2,12 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { newItem, newRoadmap, safeUrl, LIMITS, type Status } from '../src/domain/model';
 import { progress } from '../src/domain/logic';
-import { exportJson, exportParts, parseImport, resetProgress } from '../src/domain/transfer';
+import { exportJson, exportParts, missingParts, parseBundle, parseImport, resetProgress, restorableBytes } from '../src/domain/transfer';
 import { sampleRoadmap } from '../src/data/sample';
-import { LibraryChangedError, db, editRoadmap, importRoadmaps, listRoadmaps, saveRoadmap, snapshotMatches } from '../src/data/db';
+import { LibraryChangedError, canStore, db, editRoadmap, importRoadmaps, listRoadmaps, saveRoadmap, snapshotMatches } from '../src/data/db';
 
 const withStatuses = (...s: Status[]) => ({ ...newRoadmap('x'), nodes: s.map((status) => ({ ...newItem('n'), status })) });
+const exportBytes = (list: ReturnType<typeof sampleRoadmap>[]) => new TextEncoder().encode(exportJson(list)).length;
 const shape = (r: ReturnType<typeof sampleRoadmap>) => JSON.parse(JSON.stringify(r, (k, v) => (k === 'id' ? undefined : v)));
 
 describe('progress', () => {
@@ -98,12 +99,14 @@ describe('review regressions', () => {
   });
   it('splits exports by count and size into importable parts', () => {
     const many = Array.from({ length: LIMITS.roadmaps + 1 }, () => newRoadmap('x'));
-    expect(exportParts(many).map((p) => parseImport(p).length)).toEqual([LIMITS.roadmaps, 1]);
+    expect(exportParts(many).parts.map((p) => parseImport(p).length)).toEqual([LIMITS.roadmaps, 1]);
     const heavy = [big(200), big(200), big(200)]; // about 4 MB each
-    expect(exportParts(heavy).map((p) => parseImport(p).length)).toEqual([2, 1]);
+    expect(exportParts(heavy).parts.map((p) => parseImport(p).length)).toEqual([2, 1]);
   });
-  it('refuses to export or newly save a roadmap too large to restore', async () => {
-    expect(() => exportParts([newRoadmap('ok'), huge()])).toThrow(/10 MB/);
+  it('leaves out of exports, and refuses to newly save, a roadmap too large to restore', async () => {
+    const result = exportParts([newRoadmap('ok'), huge()]);
+    expect(result.parts.map((p) => parseImport(p)[0].title)).toEqual(['ok']);
+    expect(result.omitted.map((r) => r.title)).toEqual(['big']);
     await expect(saveRoadmap(huge())).rejects.toThrow(/10 MB/);
     const legacy = huge();
     await db.roadmaps.put(legacy);
@@ -121,5 +124,54 @@ describe('review regressions', () => {
     expect((await db.roadmaps.get(r.id))!.title).toBe('edited elsewhere');
     await importRoadmaps([r], 'replace', await snapshotMatches([r]));
     expect((await db.roadmaps.get(r.id))!.title).toBe(r.title);
+  });
+});
+
+describe('second review regressions', () => {
+  beforeEach(() => db.roadmaps.clear());
+  /** A roadmap padded so that its worst-case file size is exactly `target` bytes. */
+  function sized(target: number, id: string) {
+    const r = { ...newRoadmap('edge'), id };
+    r.nodes = Array.from({ length: LIMITS.nodes }, () => ({
+      ...newItem('n'),
+      children: Array.from({ length: 3 }, () => ({ ...newItem('c'), children: [] })),
+    }));
+    let left = target - restorableBytes(r);
+    for (const item of r.nodes.flatMap((n) => [n, ...n.children])) {
+      const add = Math.min(left, LIMITS.text);
+      item.description = 'x'.repeat(add);
+      left -= add;
+    }
+    expect(restorableBytes(r)).toBe(target);
+    return r;
+  }
+
+  it('keeps both of a roadmap at the limit by dropping the suffix, even from a short id', async () => {
+    const r = sized(LIMITS.fileBytes, 'a');
+    await importRoadmaps([r], 'copy');
+    await importRoadmaps([r], 'copy');
+    const rows = (await listRoadmaps()).valid;
+    expect(rows.map((x) => x.title)).toEqual(['edge', 'edge']);
+    for (const row of rows) expect(exportBytes([row])).toBeLessThanOrEqual(LIMITS.fileBytes);
+  });
+  it('keeps the suffix when the copy fits', async () => {
+    const r = sampleRoadmap();
+    await importRoadmaps([r], 'copy');
+    await importRoadmaps([r], 'copy');
+    expect((await listRoadmaps()).valid.map((x) => x.title)).toContain(`${r.title} (copy)`);
+  });
+  it('does not export a short-id roadmap that a new id would push over the limit', () => {
+    const r = sized(LIMITS.fileBytes, 'a');
+    r.nodes.at(-1)!.children.at(-1)!.description += 'x';
+    expect(exportBytes([r])).toBeLessThanOrEqual(LIMITS.fileBytes);
+    expect(exportParts([r]).omitted).toHaveLength(1);
+    expect(canStore(r)).toBe(false);
+  });
+  it('labels split backups and reports missing parts', () => {
+    const { parts } = exportParts(Array.from({ length: 2 * LIMITS.roadmaps + 1 }, () => newRoadmap('x')));
+    const backups = parts.map((p) => parseBundle(p).backup!);
+    expect(missingParts(backups)).toEqual([]);
+    expect(missingParts([backups[1]])).toEqual([{ total: 3, missing: [1, 3] }]);
+    expect(parseBundle(exportParts([newRoadmap('x')]).parts[0]).backup).toBeUndefined();
   });
 });

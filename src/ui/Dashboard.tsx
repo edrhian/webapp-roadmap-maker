@@ -1,13 +1,15 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { LibraryChangedError, db, deleteRoadmap, importRoadmaps, saveRoadmap, snapshotMatches, wipeAll } from '../data/db';
+import { LibraryChangedError, canStore, db, deleteRoadmap, importRoadmaps, saveRoadmap, snapshotMatches, wipeAll } from '../data/db';
 import { sampleRoadmap } from '../data/sample';
 import { LIMITS, newRoadmap, type Roadmap } from '../domain/model';
-import { parseImport, resetProgress } from '../domain/transfer';
+import { missingParts, parseBundle, resetProgress, type Backup } from '../domain/transfer';
 import { Dialog, Progress, download, report, slug } from './common';
 import { StorageInfo } from './StorageInfo';
 
 export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: string[] }) {
-  const [pending, setPending] = useState<{ list: Roadmap[]; previewed: (string | null)[] } | null>(null);
+  const [pending, setPending] = useState<{ list: Roadmap[]; backups: Backup[]; previewed: (string | null)[] } | null>(null);
+  // Bumped whenever a preview is started or dismissed, so late async results can be ignored.
+  const generation = useRef(0);
   const fileInput = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState<'copy' | 'replace'>('copy');
   const [reset, setReset] = useState(false);
@@ -22,31 +24,58 @@ export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: strin
     try { await saveRoadmap(r); form.reset(); location.hash = `#/r/${r.id}`; } catch (err) { report(err); }
   }
 
-  async function pick(file: File | undefined) {
-    if (!file) return;
+  async function pick(files: File[]) {
+    if (!files.length) return;
+    const current = ++generation.current;
     try {
-      if (file.size > LIMITS.fileBytes) throw new Error('File is larger than 10 MB.');
-      const list = parseImport(await file.text());
+      const list: Roadmap[] = [];
+      const backups: Backup[] = [];
+      for (const file of files) {
+        try {
+          if (file.size > LIMITS.fileBytes) throw new Error('File is larger than 10 MB.');
+          const bundle = parseBundle(await file.text());
+          list.push(...bundle.roadmaps);
+          if (bundle.backup) backups.push(bundle.backup);
+        } catch (err) {
+          throw new Error(`${file.name}: ${(err as Error).message}`);
+        }
+      }
       setReset(false);
-      await preview(list);
+      await preview(list, backups, current);
     } catch (err) { report(err); }
   }
 
   /** Always falls back to Copy, so Replace has to be chosen for the state being shown. */
-  async function preview(list: Roadmap[]) {
+  async function preview(list: Roadmap[], backups: Backup[], current: number) {
     const previewed = await snapshotMatches(list);
+    if (current !== generation.current) return;
     setMode('copy');
-    setPending({ list, previewed });
+    setPending({ list, backups, previewed });
   }
 
+  function dismiss() {
+    generation.current++;
+    setPending(null);
+  }
+
+  // What would actually be written, and which of it is too large to store.
+  const chosen = pending ? (reset ? pending.list.map(resetProgress) : pending.list) : [];
+  const fits = chosen.map((r, i) => {
+    const old = mode === 'replace' ? pending!.previewed[i] : null;
+    return canStore(r, old ? (JSON.parse(old) as Roadmap) : undefined);
+  });
+  const importable = fits.filter(Boolean).length;
+  const incomplete = missingParts(pending?.backups ?? []);
+
   async function confirmImport() {
-    const { list, previewed } = pending!;
+    const { list, backups, previewed } = pending!;
+    const current = generation.current;
     try {
-      await importRoadmaps(reset ? list.map(resetProgress) : list, mode, previewed);
-      setPending(null);
+      await importRoadmaps(chosen.filter((_, i) => fits[i]), mode, previewed.filter((_, i) => fits[i]));
+      if (current === generation.current) dismiss();
     } catch (err) {
       report(err);
-      if (err instanceof LibraryChangedError) await preview(list).catch(report);
+      if (err instanceof LibraryChangedError && current === generation.current) await preview(list, backups, current).catch(report);
     }
   }
 
@@ -57,7 +86,7 @@ export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: strin
       <h1>Local Roadmaps</h1>
       <div className="toolbar">
         <button onClick={() => fileInput.current!.click()}>Import JSON</button>
-        <input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ''; }} />
+        <input ref={fileInput} type="file" accept=".json,application/json" multiple hidden onChange={(e) => { void pick([...(e.target.files ?? [])]); e.target.value = ''; }} />
         <button disabled={!valid.length} onClick={() => download(valid, `roadmaps-backup-${new Date().toISOString().slice(0, 10)}.json`)}>Export all</button>
         {!valid.length && <button onClick={() => saveRoadmap(sampleRoadmap()).catch(report)}>Add sample</button>}
       </div>
@@ -90,8 +119,11 @@ export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: strin
       <StorageInfo onWipe={() => confirm('Erase ALL roadmaps from this browser? This cannot be undone.') && wipeAll().catch(report)} />
 
       {pending && (
-        <Dialog title="Import roadmaps" onClose={() => setPending(null)}>
-          <ul>{pending.list.map((r, i) => <li key={i}>{r.title}</li>)}</ul>
+        <Dialog title="Import roadmaps" onClose={dismiss}>
+          <ul>{pending.list.map((r, i) => <li key={i}>{r.title}{!fits[i] && <span className="warn"> (too large, will be skipped)</span>}</li>)}</ul>
+          {incomplete.map((set, i) => (
+            <p key={i} className="warn" role="alert">Split backup: missing part {set.missing.join(', ')} of {set.total} from this selection. Select all parts together, or import the others afterwards.</p>
+          ))}
           <p>Only import files you trust, and check a link's address before opening it.</p>
           {conflicts > 0 && (
             <fieldset>
@@ -101,7 +133,9 @@ export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: strin
             </fieldset>
           )}
           <label><input type="checkbox" checked={reset} onChange={(e) => setReset(e.target.checked)} /> Reset progress</label>
-          <p><button className="primary" onClick={confirmImport}>Import</button></p>
+          <p><button className="primary" disabled={!importable} onClick={confirmImport}>
+            {importable === pending.list.length ? 'Import' : `Import ${importable} of ${pending.list.length}`}
+          </button></p>
         </Dialog>
       )}
     </>

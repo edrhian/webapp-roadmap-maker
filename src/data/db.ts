@@ -1,6 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import { LIMITS, newId, roadmapSchema, type Roadmap } from '../domain/model';
-import { exportBytes } from '../domain/transfer';
+import { restorableBytes } from '../domain/transfer';
 
 class Library extends Dexie {
   roadmaps!: Table<Roadmap, string>;
@@ -28,13 +28,16 @@ export async function listRoadmaps() {
   return { valid, damaged };
 }
 
+/** An already oversized roadmap (`old`) may still be changed if the result is smaller. */
+export function canStore(next: Roadmap, old?: Roadmap) {
+  const size = restorableBytes(next);
+  return size <= LIMITS.fileBytes || (!!old && size < restorableBytes(old));
+}
+
 export async function saveRoadmap(r: Roadmap) {
   const next = roadmapSchema.parse(r);
-  const size = exportBytes([next]);
-  if (size > LIMITS.fileBytes) {
-    // An already oversized roadmap may still be edited if the edit makes it smaller.
-    const old = await db.roadmaps.get(next.id);
-    if (!old || size >= exportBytes([old])) throw new Error('This roadmap would be too large to restore from a backup (10 MB limit).');
+  if (!canStore(next) && !canStore(next, await db.roadmaps.get(next.id))) {
+    throw new Error('This roadmap would be too large to restore from a backup (10 MB limit).');
   }
   await db.roadmaps.put(next);
 }
@@ -63,6 +66,13 @@ export async function snapshotMatches(list: Roadmap[]) {
   return rows.map((row) => (row ? JSON.stringify(row) : null));
 }
 
+/** The title suffix is dropped when it would be what pushes the copy over the size limit. */
+function asCopy(r: Roadmap): Roadmap {
+  const copy = { ...r, id: newId() };
+  const labelled = { ...copy, title: `${r.title.slice(0, LIMITS.title - 7)} (copy)` };
+  return canStore(labelled) ? labelled : copy;
+}
+
 /** `previewed` is the snapshot the user saw; Replace only overwrites rows still in that state. */
 export async function importRoadmaps(list: Roadmap[], onConflict: 'copy' | 'replace', previewed?: (string | null)[]) {
   await db.transaction('rw', db.roadmaps, async () => {
@@ -72,7 +82,7 @@ export async function importRoadmaps(list: Roadmap[], onConflict: 'copy' | 'repl
     }
     for (const r of list) {
       const exists = await db.roadmaps.get(r.id);
-      await saveRoadmap(exists && onConflict === 'copy' ? { ...r, id: newId(), title: `${r.title.slice(0, LIMITS.title - 7)} (copy)` } : r);
+      await saveRoadmap(exists && onConflict === 'copy' ? asCopy(r) : r);
     }
   });
 }
