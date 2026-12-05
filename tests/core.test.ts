@@ -2,9 +2,9 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { newItem, newRoadmap, safeUrl, LIMITS, type Status } from '../src/domain/model';
 import { progress } from '../src/domain/logic';
-import { exportJson, parseImport, resetProgress } from '../src/domain/transfer';
+import { exportJson, exportParts, parseImport, resetProgress } from '../src/domain/transfer';
 import { sampleRoadmap } from '../src/data/sample';
-import { db, editRoadmap, importRoadmaps, listRoadmaps, saveRoadmap } from '../src/data/db';
+import { LibraryChangedError, db, editRoadmap, importRoadmaps, listRoadmaps, saveRoadmap, snapshotMatches } from '../src/data/db';
 
 const withStatuses = (...s: Status[]) => ({ ...newRoadmap('x'), nodes: s.map((status) => ({ ...newItem('n'), status })) });
 const shape = (r: ReturnType<typeof sampleRoadmap>) => JSON.parse(JSON.stringify(r, (k, v) => (k === 'id' ? undefined : v)));
@@ -67,5 +67,59 @@ describe('round trip and storage', () => {
     const { valid, damaged } = await listRoadmaps();
     expect(valid[0]).toMatchObject({ title: 'new', description: 'also' });
     expect(damaged).toEqual(['bad']);
+  });
+});
+
+describe('review regressions', () => {
+  beforeEach(() => db.roadmaps.clear());
+  const big = (nodes: number) => ({
+    ...newRoadmap('big'),
+    nodes: Array.from({ length: nodes }, () => ({ ...newItem('n'), description: 'x'.repeat(LIMITS.text) })),
+  });
+  const huge = () => {
+    const r = big(LIMITS.nodes);
+    r.nodes.forEach((n) => { n.children = Array.from({ length: 3 }, () => ({ ...newItem('c'), description: n.description, children: [] })); });
+    return r;
+  };
+
+  it('does not lose a percent to floating point', () => {
+    const statuses = Array.from({ length: 100 }, (_, i): Status => (i < 29 ? 'done' : 'unstarted'));
+    expect(progress(withStatuses(...statuses)).percent).toBe(29);
+  });
+  it('reports rows without a usable timestamp and keeps newest-first order', async () => {
+    const at = (id: string, updatedAt: string) => ({ ...newRoadmap(id), id, updatedAt });
+    await saveRoadmap(at('a', '2026-01-01T00:00:00.000Z'));
+    await saveRoadmap(at('c', '2026-02-01T00:00:00.000Z'));
+    await saveRoadmap(at('b', '2026-01-01T00:00:00.000Z'));
+    await db.roadmaps.bulkPut([{ id: 'missing' }, { id: 'null', updatedAt: null }, { id: 'object', updatedAt: {} }] as never);
+    const { valid, damaged } = await listRoadmaps();
+    expect(valid.map((r) => r.id)).toEqual(['c', 'b', 'a']);
+    expect(damaged.sort()).toEqual(['missing', 'null', 'object']);
+  });
+  it('splits exports by count and size into importable parts', () => {
+    const many = Array.from({ length: LIMITS.roadmaps + 1 }, () => newRoadmap('x'));
+    expect(exportParts(many).map((p) => parseImport(p).length)).toEqual([LIMITS.roadmaps, 1]);
+    const heavy = [big(200), big(200), big(200)]; // about 4 MB each
+    expect(exportParts(heavy).map((p) => parseImport(p).length)).toEqual([2, 1]);
+  });
+  it('refuses to export or newly save a roadmap too large to restore', async () => {
+    expect(() => exportParts([newRoadmap('ok'), huge()])).toThrow(/10 MB/);
+    await expect(saveRoadmap(huge())).rejects.toThrow(/10 MB/);
+    const legacy = huge();
+    await db.roadmaps.put(legacy);
+    await editRoadmap(legacy.id, (r) => ({ ...r, nodes: r.nodes.slice(1) })); // still too big, but smaller
+    expect((await db.roadmaps.get(legacy.id))!.nodes).toHaveLength(LIMITS.nodes - 1);
+  });
+  it('will not replace rows that changed after the preview', async () => {
+    const r = sampleRoadmap();
+    const before = await snapshotMatches([r]);
+    await saveRoadmap({ ...r, title: 'added elsewhere' });
+    await expect(importRoadmaps([r], 'replace', before)).rejects.toThrow(LibraryChangedError);
+    const seen = await snapshotMatches([r]);
+    await editRoadmap(r.id, (x) => ({ ...x, title: 'edited elsewhere' }));
+    await expect(importRoadmaps([r], 'replace', seen)).rejects.toThrow(LibraryChangedError);
+    expect((await db.roadmaps.get(r.id))!.title).toBe('edited elsewhere');
+    await importRoadmaps([r], 'replace', await snapshotMatches([r]));
+    expect((await db.roadmaps.get(r.id))!.title).toBe(r.title);
   });
 });
