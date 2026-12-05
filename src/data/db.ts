@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import { LIMITS, newId, roadmapSchema, type Roadmap } from '../domain/model';
+import { exportBytes } from '../domain/transfer';
 
 class Library extends Dexie {
   roadmaps!: Table<Roadmap, string>;
@@ -12,7 +13,8 @@ export const db = new Library();
 
 /** Stored data is re-validated on the way out: other code on this origin or devtools could have changed it. */
 export async function listRoadmaps() {
-  const rows = await db.roadmaps.orderBy('updatedAt').reverse().toArray();
+  // Not via the updatedAt index: it omits rows whose timestamp is missing or not a valid key.
+  const rows = await db.roadmaps.toArray();
   const valid: Roadmap[] = [];
   const damaged: string[] = [];
   for (const row of rows) {
@@ -20,11 +22,21 @@ export async function listRoadmaps() {
     if (r.success) valid.push(r.data);
     else damaged.push(String(row.id));
   }
+  // Newest first, ties by id descending (the order the index gave).
+  const desc = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
+  valid.sort((a, b) => desc(a.updatedAt, b.updatedAt) || desc(a.id, b.id));
   return { valid, damaged };
 }
 
 export async function saveRoadmap(r: Roadmap) {
-  await db.roadmaps.put(roadmapSchema.parse(r));
+  const next = roadmapSchema.parse(r);
+  const size = exportBytes([next]);
+  if (size > LIMITS.fileBytes) {
+    // An already oversized roadmap may still be edited if the edit makes it smaller.
+    const old = await db.roadmaps.get(next.id);
+    if (!old || size >= exportBytes([old])) throw new Error('This roadmap would be too large to restore from a backup (10 MB limit).');
+  }
+  await db.roadmaps.put(next);
 }
 
 /** Read-modify-write in one transaction, so two open tabs don't overwrite each other's changes. */
@@ -39,8 +51,25 @@ export async function editRoadmap(id: string, change: (r: Roadmap) => Roadmap) {
 export const deleteRoadmap = (id: string) => db.roadmaps.delete(id);
 export const wipeAll = () => db.roadmaps.clear();
 
-export async function importRoadmaps(list: Roadmap[], onConflict: 'copy' | 'replace') {
+export class LibraryChangedError extends Error {
+  constructor() {
+    super('Your library changed since the import preview. Nothing was imported. Please review and confirm again.');
+  }
+}
+
+/** The stored rows an import would collide with, for comparing preview and commit. */
+export async function snapshotMatches(list: Roadmap[]) {
+  const rows = await db.roadmaps.bulkGet(list.map((r) => r.id));
+  return rows.map((row) => (row ? JSON.stringify(row) : null));
+}
+
+/** `previewed` is the snapshot the user saw; Replace only overwrites rows still in that state. */
+export async function importRoadmaps(list: Roadmap[], onConflict: 'copy' | 'replace', previewed?: (string | null)[]) {
   await db.transaction('rw', db.roadmaps, async () => {
+    if (onConflict === 'replace' && previewed) {
+      const current = await snapshotMatches(list);
+      if (current.some((row, i) => row !== previewed[i])) throw new LibraryChangedError();
+    }
     for (const r of list) {
       const exists = await db.roadmaps.get(r.id);
       await saveRoadmap(exists && onConflict === 'copy' ? { ...r, id: newId(), title: `${r.title.slice(0, LIMITS.title - 7)} (copy)` } : r);
