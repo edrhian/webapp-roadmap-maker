@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { progress } from '../domain/logic';
 import type { Roadmap } from '../domain/model';
-import { exportJson, parseImport } from '../domain/transfer';
+import { exportParts } from '../domain/transfer';
 
 export function Progress({ roadmap }: { roadmap: Roadmap }) {
   const p = progress(roadmap);
@@ -28,18 +28,22 @@ export function Dialog({ title, onClose, children, side }: { title: string; onCl
 }
 
 export function download(roadmaps: Roadmap[], name: string) {
-  const json = exportJson(roadmaps);
+  let parts: string[];
   try {
-    parseImport(json); // never hand out a backup that could not be restored
+    parts = exportParts(roadmaps); // never hand out a backup that could not be restored
   } catch (e) {
-    alert(`Warning: this export could not be imported back. ${(e as Error).message}`);
+    alert(`Export cancelled: the file could not be imported back. ${(e as Error).message}`);
+    return;
   }
-  const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  parts.forEach((json, i) => {
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = parts.length === 1 ? name : name.replace(/\.json$/, `-part${i + 1}of${parts.length}.json`);
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  if (parts.length > 1) alert(`The backup was split into ${parts.length} files. Allow multiple downloads if asked, check that all arrived, and import each one to restore.`);
 }
 
 export const slug = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'roadmap';
