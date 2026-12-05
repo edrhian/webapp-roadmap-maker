@@ -1,15 +1,20 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { editRoadmap } from '../data/db';
 import { findItem } from '../domain/logic';
 import { LIMITS, newItem, type Item, type Roadmap } from '../domain/model';
 import { Progress, download, report, slug } from './common';
 import { ItemPanel } from './ItemPanel';
 
-export function AddForm({ label, onAdd }: { label: string; onAdd: (title: string) => void }) {
-  function submit(e: FormEvent<HTMLFormElement>) {
+export function AddForm({ label, onAdd }: { label: string; onAdd: (title: string) => Promise<boolean> }) {
+  const saving = useRef(false);
+  async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const title = String(new FormData(e.currentTarget).get('title')).trim();
-    if (title) { onAdd(title); e.currentTarget.reset(); }
+    const form = e.currentTarget;
+    const title = String(new FormData(form).get('title')).trim();
+    if (!title || saving.current) return;
+    saving.current = true;
+    if (await onAdd(title)) form.reset();
+    saving.current = false;
   }
   return (
     <form className="row add" onSubmit={submit}>
@@ -24,7 +29,9 @@ const MARK = { unstarted: '', done: '✓ ', skipped: '↷ ' };
 export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
-  const edit = (fn: (r: Roadmap) => Roadmap) => editRoadmap(roadmap.id, fn).catch(report);
+  /** Resolves to whether the change was saved; failures are reported here. */
+  const edit = (fn: (r: Roadmap) => Roadmap) =>
+    editRoadmap(roadmap.id, fn).then(() => true, (e) => { report(e); return false; });
   const item = selected ? findItem(roadmap, selected) : undefined;
 
   const box = (i: Item, kind: 'parent' | 'sub') => (
