@@ -227,7 +227,8 @@ describe('third review regressions', () => {
     const [seen] = await snapshotMatches([r]);
     expect(seen!.length).toBeLessThan(40);
     expect(seen).not.toContain('secret');
-    await db.roadmaps.put({ ...r, description: 'changed' });
+    // Same length and size, one character different: only the hash can tell.
+    await db.roadmaps.put({ ...r, description: r.description.replace('s', 'z') });
     expect(await snapshotMatches([r])).not.toEqual([seen]);
   });
   it('does not expand a large declared part total', () => {
