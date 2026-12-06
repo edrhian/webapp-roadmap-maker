@@ -105,6 +105,13 @@ dialog header { display: flex; justify-content: space-between; align-items: star
 dialog h2 { margin: 0; }
 fieldset { border: 1px solid #e3e4e6; border-radius: 8px; margin: 12px 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .status button { text-transform: capitalize; }
+/* Each status keeps its colour in the panel: tinted when available, solid when selected. */
+.status button.unstarted { border-color: #b45309; background: #fef3c7; }
+.status button.done { border-color: #15803d; background: #dcfce7; }
+.status button.skipped { border-color: #475569; background: #e2e8f0; }
+.status button.unstarted[aria-pressed='true'] { background: #b45309; color: #fff; }
+.status button.done[aria-pressed='true'] { background: #15803d; color: #fff; }
+.status button.skipped[aria-pressed='true'] { background: #475569; color: #fff; }
 .host { color: #5f6670; }
 
 @media (max-width: 760px) {

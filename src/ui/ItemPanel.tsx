@@ -84,7 +84,7 @@ export function ItemPanel({ item, edit, onClose }: Props) {
       <fieldset className="status">
         <legend>Status</legend>
         {(['unstarted', 'done', 'skipped'] as Status[]).map((s) => (
-          <button key={s} aria-pressed={item.status === s} onClick={() => patch({ status: s })}>{s}</button>
+          <button key={s} className={s} aria-pressed={item.status === s} onClick={() => patch({ status: s })}>{s}</button>
         ))}
       </fieldset>
 
