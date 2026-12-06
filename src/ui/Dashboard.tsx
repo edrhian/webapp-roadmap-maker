@@ -1,6 +1,6 @@
 import type { IndexableType } from 'dexie';
 import { useRef, useState, type FormEvent } from 'react';
-import { LibraryChangedError, UNCOMPARABLE, db, deleteDamaged, deleteRoadmap, importRoadmaps, planImport, saveRoadmap, snapshotMatches, wipeAll } from '../data/db';
+import { LibraryChangedError, UNCOMPARABLE, db, deleteDamaged, importRoadmaps, planImport, saveRoadmap, snapshotMatches, wipeAll } from '../data/db';
 import { sampleRoadmap } from '../data/sample';
 import { LIMITS, newRoadmap, type Roadmap } from '../domain/model';
 import { checkSelection, mergeFiles, missingParts, resetProgress } from '../domain/transfer';
@@ -16,6 +16,10 @@ export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: Index
   const fileInput = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState<'copy' | 'replace'>('copy');
   const [reset, setReset] = useState(false);
+  const [query, setQuery] = useState('');
+  const [creating, setCreating] = useState(false);
+  const needle = query.trim().toLocaleLowerCase();
+  const shown = valid.filter((r) => `${r.title}\n${r.description}`.toLocaleLowerCase().includes(needle));
 
   async function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -24,7 +28,7 @@ export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: Index
     const title = String(f.get('title')).trim();
     if (!title) return;
     const r = newRoadmap(title, String(f.get('description')));
-    try { await saveRoadmap(r); form.reset(); location.hash = `#/r/${r.id}`; } catch (err) { report(err); }
+    try { await saveRoadmap(r); form.reset(); setCreating(false); location.hash = `#/r/${r.id}`; } catch (err) { report(err); }
   }
 
   async function pick(files: File[]) {
@@ -81,73 +85,85 @@ export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: Index
   return (
     <>
       <h1>Local Roadmaps</h1>
-      <div className="toolbar">
-        <button onClick={() => fileInput.current!.click()}>Import JSON</button>
-        <input ref={fileInput} type="file" accept=".json,application/json" multiple hidden onChange={(e) => { void pick([...(e.target.files ?? [])]); e.target.value = ''; }} />
-        <button disabled={!valid.length} onClick={() => download(valid, `roadmaps-backup-${new Date().toISOString().slice(0, 10)}.json`)}>Export all</button>
-        {!valid.length && <button onClick={() => saveRoadmap(sampleRoadmap()).catch(report)}>Add sample</button>}
+      <div className="dashboard">
+        <aside className="controls">
+          <div className="actions">
+            <button className="primary" onClick={() => setCreating(true)}>Create new roadmap</button>
+            <button onClick={() => fileInput.current!.click()}>Import JSON</button>
+            <input ref={fileInput} type="file" accept=".json,application/json" multiple hidden onChange={(e) => { void pick([...(e.target.files ?? [])]); e.target.value = ''; }} />
+            <button disabled={!valid.length} onClick={() => download(valid, `roadmaps-backup-${new Date().toISOString().slice(0, 10)}.json`)}>Export all</button>
+            {!valid.length && <button onClick={() => saveRoadmap(sampleRoadmap()).catch(report)}>Add sample</button>}
+          </div>
+          <hr />
+          <input type="search" placeholder="Search roadmaps" aria-label="Search roadmaps" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <hr />
+          <StorageInfo onWipe={() => confirm('Erase ALL roadmaps from this browser? This cannot be undone.') && wipeAll().catch(report)} />
+        </aside>
+
+        <section aria-label="Roadmaps">
+          {damaged.length > 0 && (
+            <div className="card warn" role="alert">
+              {damaged.length} stored roadmap(s) failed validation and are hidden.{' '}
+              <button className="danger" onClick={() => confirm('Permanently remove the damaged entries?') && deleteDamaged(damaged).catch(report)}>Remove them</button>
+            </div>
+          )}
+          <ul className="grid">
+            {shown.map((r) => (
+              <li key={r.id} className="card roadmap-card">
+                <h2><a href={`#/r/${encodeURIComponent(r.id)}`}>{r.title}</a></h2>
+                <p className="description">{r.description}</p>
+                <Progress roadmap={r} />
+              </li>
+            ))}
+          </ul>
+          {!valid.length && <p>No roadmaps yet. Create one, import a file, or add the sample.</p>}
+          {valid.length > 0 && !shown.length && <p role="status">No roadmaps match “{query.trim()}”.</p>}
+        </section>
+
+        {pending && (
+          <Dialog title="Import roadmaps" onClose={dismiss}>
+            <ul>{pending.list.map((r, i) => <li key={i}>{r.title}{!fits[i] && (
+              <span className="warn">
+                {mode === 'replace' && pending.previewed[i] === UNCOMPARABLE
+                  ? ' (stored version cannot be compared, will be skipped; use Keep both)'
+                  : ' (too large, will be skipped)'}
+              </span>
+            )}</li>)}</ul>
+            {incomplete.slice(0, 5).map((set, i) => (
+              <p key={i} className="warn" role="alert">
+                Split backup: missing part {set.listed.join(', ')}{set.count > set.listed.length && ` and ${set.count - set.listed.length} more`} of {set.total} from this selection. Select all parts together, or import the others afterwards.
+              </p>
+            ))}
+            {incomplete.length > 5 && <p className="warn">{incomplete.length - 5} more split backups are also missing parts.</p>}
+            {pending.omitted > 0 && (
+              <p className="warn" role="alert">Incomplete backup: at least {pending.omitted} roadmap(s) were left out when it was exported.</p>
+            )}
+            {pending.duplicates > 0 && <p>{pending.duplicates} file(s) selected more than once will be read only once.</p>}
+            <p>Only import files you trust, and check a link's address before opening it.</p>
+            {conflicts > 0 && (
+              <fieldset>
+                <legend>{conflicts} already in your library</legend>
+                <label><input type="radio" checked={mode === 'copy'} onChange={() => setMode('copy')} /> Keep both (import as copy)</label>
+                <label><input type="radio" checked={mode === 'replace'} onChange={() => setMode('replace')} /> Replace mine, including progress</label>
+              </fieldset>
+            )}
+            <label><input type="checkbox" checked={reset} onChange={(e) => setReset(e.target.checked)} /> Reset progress</label>
+            <p><button className="primary" disabled={!importable} onClick={confirmImport}>
+              {importable === pending.list.length ? 'Import' : `Import ${importable} of ${pending.list.length}`}
+            </button></p>
+          </Dialog>
+        )}
+
+        {creating && (
+          <Dialog title="New roadmap" onClose={() => setCreating(false)}>
+            <form className="stack" onSubmit={create}>
+              <input name="title" data-autofocus placeholder="Title" aria-label="Title" required maxLength={LIMITS.title} />
+              <textarea name="description" rows={4} placeholder="Description (optional)" aria-label="Description" maxLength={LIMITS.text} />
+              <button className="primary">Create</button>
+            </form>
+          </Dialog>
+        )}
       </div>
-
-      <form className="card row" onSubmit={create}>
-        <input name="title" placeholder="New roadmap title" aria-label="Title" required maxLength={LIMITS.title} />
-        <input name="description" placeholder="Description (optional)" aria-label="Description" maxLength={LIMITS.text} />
-        <button className="primary">Create</button>
-      </form>
-
-      <ul className="list">
-        {valid.map((r) => (
-          <li key={r.id} className="card">
-            <h2><a href={`#/r/${encodeURIComponent(r.id)}`}>{r.title}</a></h2>
-            <p>{r.description}</p>
-            <Progress roadmap={r} />
-            <button className="danger" onClick={() => confirm(`Delete "${r.title}" and its progress?`) && deleteRoadmap(r.id).catch(report)}>Delete</button>
-          </li>
-        ))}
-      </ul>
-      {!valid.length && <p>No roadmaps yet. Create one, import a file, or add the sample.</p>}
-
-      {damaged.length > 0 && (
-        <div className="card warn" role="alert">
-          {damaged.length} stored roadmap(s) failed validation and are hidden.{' '}
-          <button className="danger" onClick={() => confirm('Permanently remove the damaged entries?') && deleteDamaged(damaged).catch(report)}>Remove them</button>
-        </div>
-      )}
-
-      <StorageInfo onWipe={() => confirm('Erase ALL roadmaps from this browser? This cannot be undone.') && wipeAll().catch(report)} />
-
-      {pending && (
-        <Dialog title="Import roadmaps" onClose={dismiss}>
-          <ul>{pending.list.map((r, i) => <li key={i}>{r.title}{!fits[i] && (
-            <span className="warn">
-              {mode === 'replace' && pending.previewed[i] === UNCOMPARABLE
-                ? ' (stored version cannot be compared, will be skipped; use Keep both)'
-                : ' (too large, will be skipped)'}
-            </span>
-          )}</li>)}</ul>
-          {incomplete.slice(0, 5).map((set, i) => (
-            <p key={i} className="warn" role="alert">
-              Split backup: missing part {set.listed.join(', ')}{set.count > set.listed.length && ` and ${set.count - set.listed.length} more`} of {set.total} from this selection. Select all parts together, or import the others afterwards.
-            </p>
-          ))}
-          {incomplete.length > 5 && <p className="warn">{incomplete.length - 5} more split backups are also missing parts.</p>}
-          {pending.omitted > 0 && (
-            <p className="warn" role="alert">Incomplete backup: at least {pending.omitted} roadmap(s) were left out when it was exported.</p>
-          )}
-          {pending.duplicates > 0 && <p>{pending.duplicates} file(s) selected more than once will be read only once.</p>}
-          <p>Only import files you trust, and check a link's address before opening it.</p>
-          {conflicts > 0 && (
-            <fieldset>
-              <legend>{conflicts} already in your library</legend>
-              <label><input type="radio" checked={mode === 'copy'} onChange={() => setMode('copy')} /> Keep both (import as copy)</label>
-              <label><input type="radio" checked={mode === 'replace'} onChange={() => setMode('replace')} /> Replace mine, including progress</label>
-            </fieldset>
-          )}
-          <label><input type="checkbox" checked={reset} onChange={(e) => setReset(e.target.checked)} /> Reset progress</label>
-          <p><button className="primary" disabled={!importable} onClick={confirmImport}>
-            {importable === pending.list.length ? 'Import' : `Import ${importable} of ${pending.list.length}`}
-          </button></p>
-        </Dialog>
-      )}
     </>
   );
 }

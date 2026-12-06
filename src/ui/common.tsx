@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { progress } from '../domain/logic';
 import type { Roadmap } from '../domain/model';
 import { exportParts, rawJson } from '../domain/transfer';
@@ -16,12 +16,28 @@ export function Progress({ roadmap }: { roadmap: Roadmap }) {
 }
 
 /** Native modal dialog: focus trapping and Escape come from the browser. */
-export function Dialog({ title, onClose, children, side }: { title: string; onClose: () => void; children: ReactNode; side?: boolean }) {
+type DialogProps = { title: string; onClose: () => void; onDismiss?: () => void; children: ReactNode; side?: boolean };
+
+/** `side` dialogs also close on a click outside. `onDismiss` lets the owner confirm before closing. */
+export function Dialog({ title, onClose, onDismiss = onClose, children, side }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { if (!ref.current!.open) ref.current!.showModal(); }, []);
+  useEffect(() => {
+    if (!ref.current!.open) ref.current!.showModal();
+    ref.current!.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+  }, []);
+  const pressedOutside = useRef(false);
+  // Backdrop clicks target the dialog element itself, so compare against its box.
+  const outside = (e: MouseEvent) => {
+    const box = ref.current!.getBoundingClientRect();
+    return e.target === ref.current && (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom);
+  };
   return (
-    <dialog ref={ref} className={side ? 'side' : ''} aria-label={title} onClose={onClose}>
-      <header><h2>{title}</h2><button onClick={onClose}>Close</button></header>
+    <dialog ref={ref} className={side ? 'side' : ''} aria-label={title} onClose={onClose}
+      onCancel={(e) => { e.preventDefault(); onDismiss(); }}
+      // Both press and release must be outside, so a text selection dragged out doesn't close it.
+      onPointerDown={(e) => { pressedOutside.current = outside(e); }}
+      onClick={(e) => { if (side && pressedOutside.current && outside(e)) onDismiss(); }}>
+      <header><h2>{title}</h2><button onClick={onDismiss}>Close</button></header>
       {children}
     </dialog>
   );

@@ -1,9 +1,10 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { editRoadmap } from '../data/db';
-import { findItem } from '../domain/logic';
-import { LIMITS, newItem, type Item, type Roadmap } from '../domain/model';
+import { deleteRoadmap, editRoadmap } from '../data/db';
+import { findItem, updateItem } from '../domain/logic';
+import { LIMITS, newItem, type Item, type Roadmap, type Status } from '../domain/model';
 import { Progress, download, report, slug } from './common';
 import { ItemPanel } from './ItemPanel';
+import { NodeCard } from './NodeCard';
 
 export function AddForm({ label, onAdd }: { label: string; onAdd: (title: string) => Promise<boolean> }) {
   const saving = useRef(false);
@@ -26,8 +27,6 @@ export function AddForm({ label, onAdd }: { label: string; onAdd: (title: string
   );
 }
 
-const MARK = { unstarted: '', done: '✓ ', skipped: '↷ ' };
-
 export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -36,12 +35,16 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
     editRoadmap(roadmap.id, fn).then(() => true, (e) => { report(e); return false; });
   const item = selected ? findItem(roadmap, selected) : undefined;
 
-  const box = (i: Item, kind: 'parent' | 'sub') => (
-    <button className={`node ${kind} ${i.status}`} onClick={() => setSelected(i.id)}>
-      <span aria-hidden>{MARK[i.status]}</span><span className="name">{i.title}</span>
-      <span className="sr"> ({i.status})</span>
-    </button>
+  const card = (i: Item, kind: 'parent' | 'sub') => (
+    <NodeCard item={i} kind={kind} onOpen={() => setSelected(i.id)}
+      onStatus={(status: Status) => void edit((r) => updateItem(r, i.id, { status }))} />
   );
+
+  function remove() {
+    if (!confirm(`Delete "${roadmap.title}" and its progress?`)) return;
+    location.hash = '#/';
+    deleteRoadmap(roadmap.id).catch(report);
+  }
 
   return (
     <>
@@ -49,6 +52,7 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
         <a className="button" href="#/">← All roadmaps</a>
         <button onClick={() => setEditing(!editing)} aria-pressed={editing}>{editing ? 'Finish editing' : 'Edit roadmap'}</button>
         <button onClick={() => download([roadmap], `${slug(roadmap.title)}.roadmap.json`)}>Export</button>
+        <button className="danger end" onClick={remove}>Delete roadmap</button>
       </div>
       {editing ? (
         <form className="card stack" onSubmit={(e) => {
@@ -65,16 +69,22 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
 
       <ol className="path">
         {roadmap.nodes.map((n) => (
-          <li key={n.id}>
-            <div className="trunk">{box(n, 'parent')}</div>
+          <li key={n.id} className={n.children.length ? 'has-children' : ''}>
+            <div className="trunk">
+              <span className="link" aria-hidden />
+              {card(n, 'parent')}
+              <span className="link out" aria-hidden />
+            </div>
             <div className="branches">
-              {n.children.length > 0 && <ul>{n.children.map((c) => <li key={c.id}>{box(c, 'sub')}</li>)}</ul>}
-              {editing && n.children.length < LIMITS.children && (
+              {n.children.length > 0 && <ul>{n.children.map((c) => <li key={c.id}>{card(c, 'sub')}</li>)}</ul>}
+            </div>
+            {editing && n.children.length < LIMITS.children && (
+              <div className="add-sub">
                 <AddForm label={`Sub-node under ${n.title}`} onAdd={(t) => edit((r) => ({
                   ...r, nodes: r.nodes.map((x) => (x.id === n.id ? { ...x, children: [...x.children, { ...newItem(t), children: [] }] } : x)),
                 }))} />
-              )}
-            </div>
+              </div>
+            )}
           </li>
         ))}
       </ol>
