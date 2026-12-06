@@ -31,7 +31,7 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
   }
 
   const card = (i: Item, kind: 'parent' | 'sub') => (
-    <NodeCard item={i} kind={kind} editing={editing} onOpen={() => setSelected(i.id)} onAdd={(k) => void add(k, i.id)}
+    <NodeCard item={i} kind={kind} editing={editing} onOpen={() => { if (!adding.current) setSelected(i.id); }} onAdd={(k) => void add(k, i.id)}
       onStatus={(status: Status) => void edit((r) => updateItem(r, i.id, { status }))} />
   );
 
