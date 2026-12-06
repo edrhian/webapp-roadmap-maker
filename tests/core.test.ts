@@ -1,0 +1,270 @@
+import 'fake-indexeddb/auto';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { newItem, newRoadmap, safeUrl, LIMITS, type Status } from '../src/domain/model';
+import { progress } from '../src/domain/logic';
+import { exportJson, exportParts, checkSelection, mergeFiles, missingParts, parseBundle, rawJson, parseImport, resetProgress, restorableBytes } from '../src/domain/transfer';
+import { sampleRoadmap } from '../src/data/sample';
+import { LibraryChangedError, UNCOMPARABLE, canStore, db, deleteDamaged, planImport, editRoadmap, importRoadmaps, listRoadmaps, saveRoadmap, snapshotMatches } from '../src/data/db';
+
+const withStatuses = (...s: Status[]) => ({ ...newRoadmap('x'), nodes: s.map((status) => ({ ...newItem('n'), status })) });
+const exportBytes = (list: ReturnType<typeof sampleRoadmap>[]) => new TextEncoder().encode(exportJson(list)).length;
+const shape = (r: ReturnType<typeof sampleRoadmap>) => JSON.parse(JSON.stringify(r, (k, v) => (k === 'id' ? undefined : v)));
+
+describe('progress', () => {
+  it('excludes skipped and rounds down', () => {
+    expect(progress(withStatuses('done', 'done', 'unstarted', 'skipped')).percent).toBe(66);
+  });
+  it('has no percentage when empty or all skipped', () => {
+    expect(progress(withStatuses()).percent).toBeNull();
+    expect(progress(withStatuses('skipped')).percent).toBeNull();
+  });
+});
+
+describe('untrusted input', () => {
+  it('allows only plain http(s) links', () => {
+    for (const bad of ['javascript:alert(1)', ' JavaScript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', 'https://u:p@example.com', '//example.com'])
+      expect(safeUrl(bad)).toBeNull();
+    expect(safeUrl('https://example.com')).toBe('https://example.com/');
+  });
+  it('rejects bad files', () => {
+    const r = sampleRoadmap();
+    r.nodes[0].resources[0].url = 'javascript:alert(1)';
+    expect(() => parseImport(exportJson([r]))).toThrow(/http/);
+    expect(() => parseImport('nope')).toThrow(/JSON/);
+    expect(() => parseImport(' '.repeat(LIMITS.fileBytes + 1))).toThrow(/10 MB/);
+    expect(() => parseImport('{"format":"local-roadmaps","roadmaps":[]}')).toThrow();
+  });
+  it('drops unknown keys', () => {
+    const file = JSON.parse(exportJson([sampleRoadmap()]));
+    file.roadmaps[0].evil = '<script>';
+    expect(parseImport(JSON.stringify(file))[0]).not.toHaveProperty('evil');
+  });
+});
+
+describe('round trip and storage', () => {
+  beforeEach(() => db.roadmaps.clear());
+  it('preserves content and progress, and can reset it', () => {
+    const r = sampleRoadmap();
+    r.nodes[1].children[0].status = 'done';
+    const back = parseImport(exportJson([r]))[0];
+    expect(shape(back)).toEqual(shape(r));
+    expect(progress(resetProgress(back)).done).toBe(0);
+  });
+  it('copies or replaces on conflict', async () => {
+    const r = sampleRoadmap();
+    await importRoadmaps([r], 'copy');
+    await importRoadmaps([r], 'copy');
+    await importRoadmaps([r], 'replace');
+    expect((await listRoadmaps()).valid).toHaveLength(2);
+  });
+  it('keeps both of two concurrent edits and flags damaged rows', async () => {
+    const r = sampleRoadmap();
+    await saveRoadmap(r);
+    await Promise.all([
+      editRoadmap(r.id, (x) => ({ ...x, title: 'new' })),
+      editRoadmap(r.id, (x) => ({ ...x, description: 'also' })),
+    ]);
+    await db.roadmaps.put({ id: 'bad', updatedAt: 'z' } as never);
+    const { valid, damaged } = await listRoadmaps();
+    expect(valid[0]).toMatchObject({ title: 'new', description: 'also' });
+    expect(damaged).toEqual(['bad']);
+  });
+});
+
+describe('review regressions', () => {
+  beforeEach(() => db.roadmaps.clear());
+  const big = (nodes: number) => ({
+    ...newRoadmap('big'),
+    nodes: Array.from({ length: nodes }, () => ({ ...newItem('n'), description: 'x'.repeat(LIMITS.text) })),
+  });
+  const huge = () => {
+    const r = big(LIMITS.nodes);
+    r.nodes.forEach((n) => { n.children = Array.from({ length: 3 }, () => ({ ...newItem('c'), description: n.description, children: [] })); });
+    return r;
+  };
+
+  it('does not lose a percent to floating point', () => {
+    const statuses = Array.from({ length: 100 }, (_, i): Status => (i < 29 ? 'done' : 'unstarted'));
+    expect(progress(withStatuses(...statuses)).percent).toBe(29);
+  });
+  it('reports rows without a usable timestamp and keeps newest-first order', async () => {
+    const at = (id: string, updatedAt: string) => ({ ...newRoadmap(id), id, updatedAt });
+    await saveRoadmap(at('a', '2026-01-01T00:00:00.000Z'));
+    await saveRoadmap(at('c', '2026-02-01T00:00:00.000Z'));
+    await saveRoadmap(at('b', '2026-01-01T00:00:00.000Z'));
+    await db.roadmaps.bulkPut([{ id: 'missing' }, { id: 'null', updatedAt: null }, { id: 'object', updatedAt: {} }] as never);
+    const { valid, damaged } = await listRoadmaps();
+    expect(valid.map((r) => r.id)).toEqual(['c', 'b', 'a']);
+    expect(damaged.sort()).toEqual(['missing', 'null', 'object']);
+  });
+  it('splits exports by count and size into importable parts', () => {
+    const many = Array.from({ length: LIMITS.roadmaps + 1 }, () => newRoadmap('x'));
+    expect(exportParts(many).parts.map((p) => parseImport(p).length)).toEqual([LIMITS.roadmaps, 1]);
+    const heavy = [big(200), big(200), big(200)]; // about 4 MB each
+    expect(exportParts(heavy).parts.map((p) => parseImport(p).length)).toEqual([2, 1]);
+  });
+  it('leaves out of exports, and refuses to newly save, a roadmap too large to restore', async () => {
+    const result = exportParts([newRoadmap('ok'), huge()]);
+    expect(result.parts.map((p) => parseImport(p)[0].title)).toEqual(['ok']);
+    expect(result.omitted.map((r) => r.title)).toEqual(['big']);
+    await expect(saveRoadmap(huge())).rejects.toThrow(/10 MB/);
+    const legacy = huge();
+    await db.roadmaps.put(legacy);
+    await editRoadmap(legacy.id, (r) => ({ ...r, nodes: r.nodes.slice(1) })); // still too big, but smaller
+    expect((await db.roadmaps.get(legacy.id))!.nodes).toHaveLength(LIMITS.nodes - 1);
+  });
+  it('will not replace rows that changed after the preview', async () => {
+    const r = sampleRoadmap();
+    const before = await snapshotMatches([r]);
+    await saveRoadmap({ ...r, title: 'added elsewhere' });
+    await expect(importRoadmaps([r], 'replace', before)).rejects.toThrow(LibraryChangedError);
+    const seen = await snapshotMatches([r]);
+    await editRoadmap(r.id, (x) => ({ ...x, title: 'edited elsewhere' }));
+    await expect(importRoadmaps([r], 'replace', seen)).rejects.toThrow(LibraryChangedError);
+    expect((await db.roadmaps.get(r.id))!.title).toBe('edited elsewhere');
+    await importRoadmaps([r], 'replace', await snapshotMatches([r]));
+    expect((await db.roadmaps.get(r.id))!.title).toBe(r.title);
+  });
+});
+
+describe('second review regressions', () => {
+  beforeEach(() => db.roadmaps.clear());
+  /** A roadmap padded so that its worst-case file size is exactly `target` bytes. */
+  function sized(target: number, id: string) {
+    const r = { ...newRoadmap('edge'), id };
+    r.nodes = Array.from({ length: LIMITS.nodes }, () => ({
+      ...newItem('n'),
+      children: Array.from({ length: 3 }, () => ({ ...newItem('c'), children: [] })),
+    }));
+    let left = target - restorableBytes(r);
+    for (const item of r.nodes.flatMap((n) => [n, ...n.children])) {
+      const add = Math.min(left, LIMITS.text);
+      item.description = 'x'.repeat(add);
+      left -= add;
+    }
+    expect(restorableBytes(r)).toBe(target);
+    return r;
+  }
+
+  it('keeps both of a roadmap at the limit by dropping the suffix, even from a short id', async () => {
+    const r = sized(LIMITS.fileBytes, 'a');
+    await importRoadmaps([r], 'copy');
+    await importRoadmaps([r], 'copy');
+    const rows = (await listRoadmaps()).valid;
+    expect(rows.map((x) => x.title)).toEqual(['edge', 'edge']);
+    for (const row of rows) expect(exportBytes([row])).toBeLessThanOrEqual(LIMITS.fileBytes);
+  });
+  it('keeps the suffix when the copy fits', async () => {
+    const r = sampleRoadmap();
+    await importRoadmaps([r], 'copy');
+    await importRoadmaps([r], 'copy');
+    expect((await listRoadmaps()).valid.map((x) => x.title)).toContain(`${r.title} (copy)`);
+  });
+  it('does not export a short-id roadmap that a new id would push over the limit', () => {
+    const r = sized(LIMITS.fileBytes, 'a');
+    r.nodes.at(-1)!.children.at(-1)!.description += 'x';
+    expect(exportBytes([r])).toBeLessThanOrEqual(LIMITS.fileBytes);
+    expect(exportParts([r]).omitted).toHaveLength(1);
+    expect(canStore(r)).toBe(false);
+  });
+  it('labels split backups and reports missing parts', () => {
+    const { parts } = exportParts(Array.from({ length: 2 * LIMITS.roadmaps + 1 }, () => newRoadmap('x')));
+    const backups = parts.map((p) => parseBundle(p).backup!);
+    expect(missingParts(backups)).toEqual([]);
+    expect(missingParts([backups[1]])).toEqual([{ total: 3, count: 2, listed: [1, 3] }]);
+    expect(parseBundle(exportParts([newRoadmap('x')]).parts[0]).backup).toBeUndefined();
+  });
+});
+
+describe('third review regressions', () => {
+  beforeEach(() => db.roadmaps.clear());
+  const file = (name: string, text: string) => ({ name, text });
+  /** Many short ids everywhere, so restoring makes the file noticeably larger. */
+  function shortIds() {
+    const res = () => ({ id: 'r', label: 'l' });
+    return {
+      ...newRoadmap('short'), id: 's',
+      nodes: [{ ...newItem('n'), id: 'n', resources: [res()], children: [{ ...newItem('c'), id: 'c', resources: [res()], children: [] }] }],
+    };
+  }
+
+  it('sizes short nested ids as the UUIDs a restore gives them', () => {
+    const r = shortIds();
+    const restored = parseImport(exportJson([r]))[0];
+    expect(restorableBytes(r)).toBe(restorableBytes({ ...restored, id: crypto.randomUUID() }));
+    expect(restorableBytes(r)).toBeGreaterThan(exportBytes([restored]));
+  });
+  it('records omissions in the exported files', () => {
+    const huge = { ...newRoadmap('huge'), nodes: Array.from({ length: 200 }, () => ({ ...newItem('n'), description: 'x'.repeat(LIMITS.text),
+      children: Array.from({ length: 3 }, () => ({ ...newItem('c'), description: 'x'.repeat(LIMITS.text), children: [] })) })) };
+    const { parts, omitted } = exportParts([newRoadmap('ok'), huge]);
+    expect(mergeFiles([file('a', parts[0])]).omitted).toBe(1);
+    expect(JSON.parse(rawJson(omitted)).roadmaps[0].title).toBe('huge');
+    expect(() => parseImport(rawJson([newRoadmap('small')]))).toThrow(/format/);
+  });
+  it('reads a repeated file once and rejects conflicting copies of a part', () => {
+    const { parts } = exportParts(Array.from({ length: LIMITS.roadmaps + 1 }, () => newRoadmap('x')));
+    const merged = mergeFiles([file('a', parts[1]), file('b', parts[1])]);
+    expect([merged.list.length, merged.duplicates]).toEqual([1, 1]);
+    expect(() => mergeFiles([file('a', parts[1]), file('b', `${parts[1]}\n`)])).toThrow(/also part 2/);
+  });
+  it('plans repeated oversized versions in the order they are written', async () => {
+    const legacy = { ...newRoadmap('legacy'), nodes: Array.from({ length: 200 }, () => ({ ...newItem('n'), description: 'x'.repeat(LIMITS.text),
+      children: Array.from({ length: 3 }, () => ({ ...newItem('c'), description: 'x'.repeat(LIMITS.text), children: [] })) })) };
+    await db.roadmaps.put(legacy);
+    const smaller = { ...legacy, nodes: legacy.nodes.slice(2) };
+    const larger = { ...legacy, nodes: legacy.nodes.slice(1) };
+    const list = [smaller, larger, newRoadmap('other')];
+    const seen = await snapshotMatches(list);
+    const fits = planImport(list, 'replace', seen);
+    expect(fits).toEqual([true, false, true]);
+    await importRoadmaps(list.filter((_, i) => fits[i]), 'replace', seen.filter((_, i) => fits[i]));
+    expect((await listRoadmaps()).valid.map((r) => r.title)).toContain('other');
+  });
+  it('does not expand a large declared part total', () => {
+    expect(missingParts([{ id: 'a', part: 1, total: 99_999 }])).toEqual([{ total: 99_999, count: 99_998, listed: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11] }]);
+  });
+});
+
+describe('fourth review regressions', () => {
+  beforeEach(() => db.roadmaps.clear());
+  const MB = 1024 * 1024;
+
+  it('bounds a whole selection', () => {
+    expect(() => checkSelection(Array(5).fill(10 * MB))).not.toThrow();
+    expect(() => checkSelection([...Array(5).fill(10 * MB), 1])).toThrow(/too large/);
+    expect(() => checkSelection(Array(101).fill(1))).toThrow(/too large/);
+    const files = [0, 1, 2].map((i) => ({ name: `${i}`, text: exportJson(Array.from({ length: 400 }, () => newRoadmap('x'))) }));
+    expect(() => mergeFiles(files)).toThrow(/1000/);
+  });
+  it('marks partial backups so older readers reject them', () => {
+    const format = (json: string) => JSON.parse(json).format;
+    expect(format(exportParts([newRoadmap('x')]).parts[0])).toBe('local-roadmaps');
+    const { parts } = exportParts(Array.from({ length: LIMITS.roadmaps + 1 }, () => newRoadmap('x')));
+    expect(parts.map(format)).toEqual(['local-roadmaps-partial', 'local-roadmaps-partial']);
+    expect(format(exportJson([newRoadmap('x')], undefined, 1))).toBe('local-roadmaps-partial');
+    expect(parts.map((p) => parseImport(p).length)).toEqual([LIMITS.roadmaps, 1]);
+    const previous = { ...JSON.parse(parts[0]), format: 'local-roadmaps' };
+    expect(parseBundle(JSON.stringify(previous)).backup?.part).toBe(1);
+  });
+  it('removes a damaged row by its exact key, never a healthy look-alike', async () => {
+    await saveRoadmap({ ...newRoadmap('healthy'), id: '7' });
+    await db.roadmaps.put({ id: 7 } as never);
+    const { damaged } = await listRoadmaps();
+    expect(damaged).toEqual([7]);
+    await deleteDamaged([...damaged, '7']);
+    expect(await db.roadmaps.toCollection().primaryKeys()).toEqual(['7']);
+  });
+  it('previews and keeps both when a stored match cannot be serialized', async () => {
+    const r = sampleRoadmap();
+    await db.roadmaps.put({ ...r, extra: 1n } as never);
+    const list = [r, newRoadmap('other')];
+    const seen = await snapshotMatches(list);
+    expect(seen).toEqual([UNCOMPARABLE, null]);
+    expect(planImport(list, 'replace', seen)).toEqual([false, true]);
+    expect(planImport(list, 'copy', seen)).toEqual([true, true]);
+    await expect(importRoadmaps([r], 'replace', [UNCOMPARABLE])).rejects.toThrow(LibraryChangedError);
+    await importRoadmaps(list, 'copy', seen);
+    expect(await db.roadmaps.count()).toBe(3);
+  });
+});

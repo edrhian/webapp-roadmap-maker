@@ -1,0 +1,86 @@
+import { z } from 'zod';
+
+// Zod's compiled mode relies on eval, which the Content-Security-Policy forbids.
+z.config({ jitless: true });
+
+export const LIMITS = {
+  fileBytes: 10 * 1024 * 1024,
+  roadmaps: 500,
+  // One import selection, across all its files.
+  selectionFiles: 100,
+  selectionBytes: 50 * 1024 * 1024,
+  selectionRoadmaps: 1000,
+  nodes: 200,
+  children: 50,
+  resources: 50,
+  title: 200,
+  text: 20_000,
+  url: 2048,
+} as const;
+
+/** Returns a normalised http(s) URL, or null for anything else (javascript:, data:, file:, …). */
+export function safeUrl(raw: string): string | null {
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    if (u.username || u.password) return null; // no credentials hidden in links
+    return u.href.length <= LIMITS.url ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+const id = z.string().min(1).max(100);
+const title = z.string().trim().min(1).max(LIMITS.title);
+const text = z.string().max(LIMITS.text).default('');
+
+const resource = z.object({
+  id,
+  label: title,
+  url: z.string().max(LIMITS.url)
+    .refine((v) => safeUrl(v) !== null, 'Only http and https links without credentials are allowed')
+    .transform((v) => safeUrl(v)!)
+    .optional(),
+  note: z.string().max(LIMITS.text).optional(),
+});
+
+const item = {
+  id,
+  title,
+  description: text,
+  resources: z.array(resource).max(LIMITS.resources).default([]),
+  status: z.enum(['unstarted', 'done', 'skipped']).default('unstarted'),
+};
+
+// z.object drops unknown keys, so nothing unexpected reaches the database.
+const subNode = z.object({ ...item, children: z.array(z.never()).max(0).default([]) });
+const node = z.object({ ...item, children: z.array(subNode).max(LIMITS.children).default([]) });
+
+export const roadmapSchema = z.object({
+  schemaVersion: z.literal(1),
+  id,
+  title,
+  description: text,
+  nodes: z.array(node).max(LIMITS.nodes).default([]),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+
+export type Roadmap = z.infer<typeof roadmapSchema>;
+export type RoadmapNode = Roadmap['nodes'][number];
+export type SubNode = RoadmapNode['children'][number];
+export type Item = RoadmapNode | SubNode;
+export type Resource = Item['resources'][number];
+export type Status = Item['status'];
+
+export const newId = () => crypto.randomUUID();
+const now = () => new Date().toISOString();
+
+export function newItem(name: string): RoadmapNode {
+  return { id: newId(), title: name, description: '', resources: [], status: 'unstarted', children: [] };
+}
+
+export function newRoadmap(name: string, description = ''): Roadmap {
+  const t = now();
+  return { schemaVersion: 1, id: newId(), title: name, description, nodes: [], createdAt: t, updatedAt: t };
+}

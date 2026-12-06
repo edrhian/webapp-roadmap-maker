@@ -1,0 +1,4 @@
+node_modules
+dist
+*.roadmap.json
+roadmaps-backup*.json
