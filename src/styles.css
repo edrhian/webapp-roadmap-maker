@@ -83,6 +83,7 @@ textarea { resize: vertical; }
 .quick button.done span { color: #15803d; font-weight: 700; }
 .quick button.skipped span { color: #475569; font-weight: 700; }
 .quick button:hover { background: #f1f5f9; }
+.quick button.add, button.add { color: #1d4ed8; font-weight: 600; }
 .quick button.done[aria-pressed='true'] { background: #15803d; color: #fff; }
 .quick button.skipped[aria-pressed='true'] { background: #475569; color: #fff; }
 .quick button[aria-pressed='true'] span { color: inherit; }
@@ -105,6 +106,7 @@ dialog header { display: flex; justify-content: space-between; align-items: star
 dialog h2 { margin: 0; }
 fieldset { border: 1px solid #e3e4e6; border-radius: 8px; margin: 12px 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .status button { text-transform: capitalize; }
+.status small { flex-basis: 100%; color: #5f6670; }
 /* Each status keeps its colour in the panel: tinted when available, solid when selected. */
 .status button.unstarted { border-color: #b45309; background: #fef3c7; }
 .status button.done { border-color: #15803d; background: #dcfce7; }

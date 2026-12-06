@@ -1,4 +1,4 @@
-import type { Item, Roadmap, RoadmapNode } from './model';
+import { LIMITS, type Item, type Roadmap, type RoadmapNode, type SubNode } from './model';
 
 export const allItems = (r: Roadmap): Item[] => r.nodes.flatMap((n) => [n, ...n.children]);
 
@@ -49,4 +49,24 @@ function swap<T extends { id: string }>(list: T[], id: string, by: -1 | 1): T[] 
 export function moveItem(r: Roadmap, id: string, by: -1 | 1): Roadmap {
   const nodes: RoadmapNode[] = swap(r.nodes, id, by);
   return { ...r, nodes: nodes.map((n) => ({ ...n, children: swap(n.children, id, by) })) };
+}
+
+/** Inserts `node` on the path right after `afterId` (or at the end if it is not a path node). */
+export function addNodeAfter(r: Roadmap, afterId: string, node: RoadmapNode): Roadmap {
+  if (r.nodes.length >= LIMITS.nodes) throw new Error(`A roadmap can have at most ${LIMITS.nodes} nodes.`);
+  const i = r.nodes.findIndex((n) => n.id === afterId);
+  const nodes = [...r.nodes];
+  nodes.splice(i < 0 ? nodes.length : i + 1, 0, node);
+  return { ...r, nodes };
+}
+
+/** On a path node, appends a sub-node to it. On a sub-node, inserts a sibling right after it. */
+export function addSubNode(r: Roadmap, targetId: string, sub: SubNode): Roadmap {
+  const parent = r.nodes.find((n) => n.id === targetId || n.children.some((c) => c.id === targetId));
+  if (!parent) throw new Error('This item no longer exists.');
+  if (parent.children.length >= LIMITS.children) throw new Error(`A node can have at most ${LIMITS.children} sub-nodes.`);
+  const children = [...parent.children];
+  const i = parent.id === targetId ? children.length - 1 : children.findIndex((c) => c.id === targetId);
+  children.splice(i + 1, 0, sub);
+  return { ...r, nodes: r.nodes.map((n) => (n === parent ? { ...n, children } : n)) };
 }
