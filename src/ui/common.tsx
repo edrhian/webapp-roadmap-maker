@@ -1,7 +1,7 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { progress } from '../domain/logic';
 import type { Roadmap } from '../domain/model';
-import { exportJson, parseImport } from '../domain/transfer';
+import { exportParts, rawJson } from '../domain/transfer';
 
 export function Progress({ roadmap }: { roadmap: Roadmap }) {
   const p = progress(roadmap);
@@ -16,30 +16,63 @@ export function Progress({ roadmap }: { roadmap: Roadmap }) {
 }
 
 /** Native modal dialog: focus trapping and Escape come from the browser. */
-export function Dialog({ title, onClose, children, side }: { title: string; onClose: () => void; children: ReactNode; side?: boolean }) {
+type DialogProps = { title: string; onClose: () => void; onDismiss?: () => void; children: ReactNode; side?: boolean };
+
+/** `side` dialogs also close on a click outside. `onDismiss` lets the owner confirm before closing. */
+export function Dialog({ title, onClose, onDismiss = onClose, children, side }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { if (!ref.current!.open) ref.current!.showModal(); }, []);
+  useEffect(() => {
+    if (!ref.current!.open) ref.current!.showModal();
+    ref.current!.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+  }, []);
+  const pressedOutside = useRef(false);
+  // Backdrop clicks target the dialog element itself, so compare against its box.
+  const outside = (e: MouseEvent) => {
+    const box = ref.current!.getBoundingClientRect();
+    return e.target === ref.current && (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom);
+  };
   return (
-    <dialog ref={ref} className={side ? 'side' : ''} aria-label={title} onClose={onClose}>
-      <header><h2>{title}</h2><button onClick={onClose}>Close</button></header>
+    <dialog ref={ref} className={side ? 'side' : ''} aria-label={title} onClose={onClose}
+      onCancel={(e) => { e.preventDefault(); onDismiss(); }}
+      // Both press and release must be outside, so a text selection dragged out doesn't close it.
+      onPointerDown={(e) => { pressedOutside.current = outside(e); }}
+      onClick={(e) => { if (side && pressedOutside.current && outside(e)) onDismiss(); }}>
+      <header><h2>{title}</h2><button onClick={onDismiss}>Close</button></header>
       {children}
     </dialog>
   );
 }
 
-export function download(roadmaps: Roadmap[], name: string) {
-  const json = exportJson(roadmaps);
-  try {
-    parseImport(json); // never hand out a backup that could not be restored
-  } catch (e) {
-    alert(`Warning: this export could not be imported back. ${(e as Error).message}`);
-  }
+function saveFile(json: string, name: string) {
   const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
   const a = document.createElement('a');
   a.href = url;
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function download(roadmaps: Roadmap[], name: string) {
+  let result: ReturnType<typeof exportParts>;
+  try {
+    result = exportParts(roadmaps); // never hand out a backup that could not be restored
+  } catch (e) {
+    alert(`Export cancelled: the file could not be imported back. ${(e as Error).message}`);
+    return;
+  }
+  const { parts, omitted } = result;
+  const suffixed = (suffix: string) => name.replace(/\.json$/, `${suffix}.json`);
+  if (omitted.length) {
+    const titles = omitted.map((r) => `• ${r.title}`).join('\n');
+    const them = omitted.length === 1 ? 'it' : 'them';
+    if (confirm(`Too large to restore from a backup (10 MB limit):\n${titles}\n\nSave a raw copy of ${them}? It keeps the data, but this app CANNOT import it.`)) {
+      saveFile(rawJson(omitted), suffixed('-raw-not-importable'));
+    }
+    if (!parts.length || !confirm(`Download an INCOMPLETE backup of the other roadmaps, without ${them}?`)) return;
+    name = suffixed('-incomplete');
+  }
+  parts.forEach((json, i) => saveFile(json, parts.length === 1 ? name : suffixed(`-part${i + 1}of${parts.length}`)));
+  if (parts.length > 1) alert(`The backup was split into ${parts.length} files. Allow multiple downloads if asked and check that all arrived. To restore, select them all in "Import JSON".`);
 }
 
 export const slug = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'roadmap';

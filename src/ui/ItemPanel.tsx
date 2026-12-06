@@ -1,10 +1,10 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import Markdown from 'react-markdown';
-import { moveItem, removeItem, updateItem } from '../domain/logic';
+import { findItem, moveItem, removeItem, updateItem } from '../domain/logic';
 import { LIMITS, newId, safeUrl, type Item, type Resource, type Roadmap, type Status } from '../domain/model';
 import { Dialog } from './common';
 
-type Props = { item: Item; edit: (fn: (r: Roadmap) => Roadmap) => void; onClose: () => void };
+type Props = { item: Item; edit: (fn: (r: Roadmap) => Roadmap) => Promise<boolean>; onClose: () => void };
 
 function ExternalLink({ href, children }: { href?: string; children?: React.ReactNode }) {
   const url = href && safeUrl(href);
@@ -16,15 +16,46 @@ function ExternalLink({ href, children }: { href?: string; children?: React.Reac
 export function ItemPanel({ item, edit, onClose }: Props) {
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState('');
-  const patch = (p: Parameters<typeof updateItem>[2]) => edit((r) => updateItem(r, item.id, p));
+  const saving = useRef(false);
+  const unsaved = useRef(new Set<HTMLFormElement>());
+  const touch = (e: FormEvent<HTMLFormElement>) => unsaved.current.add(e.currentTarget);
+  const discardOk = () => ![...unsaved.current].some((f) => f.isConnected) || confirm('Discard unsaved changes?');
+  const close = () => { if (discardOk()) onClose(); };
+  const toggleEditing = () => {
+    if (saving.current || (editing && !discardOk())) return;
+    unsaved.current.clear(); setError(''); setEditing(!editing);
+  };
+  const [busy, setBusy] = useState(false); // forms are read-only meanwhile, so no draft can be lost
+  type Patch = Parameters<typeof updateItem>[2];
+  /** `change` receives the item as currently stored, not as rendered in this tab. */
+  const patch = (change: Patch | ((current: Item) => Patch)) =>
+    edit((r) => {
+      const current = findItem(r, item.id);
+      if (!current) throw new Error('This item no longer exists.');
+      return updateItem(r, item.id, typeof change === 'function' ? change(current) : change);
+    });
+
+  /** Ignores repeat submissions while a save is still running. */
+  async function submitOnce(change: Parameters<typeof patch>[0], onSaved: () => void) {
+    if (saving.current) return;
+    saving.current = true;
+    setBusy(true);
+    if (await patch(change)) { setError(''); onSaved(); }
+    saving.current = false;
+    setBusy(false);
+  }
 
   function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const title = String(f.get('title')).trim();
     if (!title) return setError('Title is required.');
-    patch({ title, description: String(f.get('description')) });
-    setError(''); setEditing(false);
+    const form = e.currentTarget;
+    void submitOnce({ title, description: String(f.get('description')) }, () => {
+      unsaved.current.delete(form);
+      // Leaving edit mode would discard anything still typed into the resource form.
+      if (![...unsaved.current].some((x) => x.isConnected)) setEditing(false);
+    });
   }
 
   function addResource(e: FormEvent<HTMLFormElement>) {
@@ -37,24 +68,31 @@ export function ItemPanel({ item, edit, onClose }: Props) {
     if (!label) return setError('Give the resource a label.');
     if (url === null) return setError('Use a full http:// or https:// link without a username or password.');
     const res: Resource = { id: newId(), label, url, note: String(f.get('note')) || undefined };
-    patch({ resources: [...item.resources, res] });
-    setError(''); form.reset();
+    void submitOnce((current) => ({ resources: [...current.resources, res] }), () => { unsaved.current.delete(form); form.reset(); });
   }
 
   return (
-    <Dialog side title={item.title} onClose={onClose}>
+    <Dialog side title={item.title} onClose={onClose} onDismiss={close}>
+      <div className="toolbar">
+        <button disabled={busy} onClick={toggleEditing}>{editing ? 'Stop editing' : 'Edit'}</button>
+        {editing && <>
+          <button onClick={() => edit((r) => moveItem(r, item.id, -1))}>Move up</button>
+          <button onClick={() => edit((r) => moveItem(r, item.id, 1))}>Move down</button>
+          <button className="danger" onClick={() => { if (confirm(`Delete "${item.title}"${item.children.length ? ' and its sub-nodes' : ''}?`)) { edit((r) => removeItem(r, item.id)); onClose(); } }}>Delete</button>
+        </>}
+      </div>
       <fieldset className="status">
         <legend>Status</legend>
         {(['unstarted', 'done', 'skipped'] as Status[]).map((s) => (
-          <button key={s} aria-pressed={item.status === s} onClick={() => patch({ status: s })}>{s}</button>
+          <button key={s} className={s} aria-pressed={item.status === s} onClick={() => patch({ status: s })}>{s}</button>
         ))}
       </fieldset>
 
       {editing ? (
-        <form className="stack" onSubmit={save}>
-          <input name="title" aria-label="Title" defaultValue={item.title} maxLength={LIMITS.title} />
-          <textarea name="description" aria-label="Description (Markdown)" rows={8} defaultValue={item.description} maxLength={LIMITS.text} />
-          <button className="primary">Save</button>
+        <form className="stack" onSubmit={save} onInput={touch}>
+          <input readOnly={busy} name="title" aria-label="Title" defaultValue={item.title} maxLength={LIMITS.title} />
+          <textarea readOnly={busy} name="description" aria-label="Description (Markdown)" rows={8} defaultValue={item.description} maxLength={LIMITS.text} />
+          <button className="primary" disabled={busy}>Save</button>
         </form>
       ) : (
         <section>
@@ -69,29 +107,20 @@ export function ItemPanel({ item, edit, onClose }: Props) {
           <li key={r.id}>
             {r.url ? <ExternalLink href={r.url}>{r.label}</ExternalLink> : <strong>{r.label}</strong>}
             {r.note && <p>{r.note}</p>}
-            {editing && <button onClick={() => patch({ resources: item.resources.filter((x) => x.id !== r.id) })}>Remove</button>}
+            {editing && <button onClick={() => patch((current) => ({ resources: current.resources.filter((x) => x.id !== r.id) }))}>Remove</button>}
           </li>
         ))}
       </ul>
       {!item.resources.length && <p>None yet.</p>}
       {editing && item.resources.length < LIMITS.resources && (
-        <form className="stack" onSubmit={addResource}>
-          <input name="label" placeholder="Label" aria-label="Resource label" maxLength={LIMITS.title} />
-          <input name="url" placeholder="https://… (optional)" aria-label="Resource link" maxLength={LIMITS.url} />
-          <input name="note" placeholder="Note (optional)" aria-label="Resource note" maxLength={LIMITS.text} />
-          <button>Add resource</button>
+        <form className="stack" onSubmit={addResource} onInput={touch}>
+          <input readOnly={busy} name="label" placeholder="Label" aria-label="Resource label" maxLength={LIMITS.title} />
+          <input readOnly={busy} name="url" placeholder="https://… (optional)" aria-label="Resource link" maxLength={LIMITS.url} />
+          <input readOnly={busy} name="note" placeholder="Note (optional)" aria-label="Resource note" maxLength={LIMITS.text} />
+          <button disabled={busy}>Add resource</button>
         </form>
       )}
       {error && <p role="alert" className="warn">{error}</p>}
-
-      <div className="toolbar">
-        <button onClick={() => setEditing(!editing)}>{editing ? 'Stop editing' : 'Edit'}</button>
-        {editing && <>
-          <button onClick={() => edit((r) => moveItem(r, item.id, -1))}>Move up</button>
-          <button onClick={() => edit((r) => moveItem(r, item.id, 1))}>Move down</button>
-          <button className="danger" onClick={() => { if (confirm(`Delete "${item.title}"${item.children.length ? ' and its sub-nodes' : ''}?`)) { edit((r) => removeItem(r, item.id)); onClose(); } }}>Delete</button>
-        </>}
-      </div>
     </Dialog>
   );
 }

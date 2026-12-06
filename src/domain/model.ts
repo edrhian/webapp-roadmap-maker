@@ -6,6 +6,10 @@ z.config({ jitless: true });
 export const LIMITS = {
   fileBytes: 10 * 1024 * 1024,
   roadmaps: 500,
+  // One import selection, across all its files.
+  selectionFiles: 100,
+  selectionBytes: 50 * 1024 * 1024,
+  selectionRoadmaps: 1000,
   nodes: 200,
   children: 50,
   resources: 50,

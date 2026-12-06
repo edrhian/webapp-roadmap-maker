@@ -12,7 +12,7 @@ export function progress(r: Roadmap) {
     done,
     skipped,
     left: counted - done,
-    percent: counted === 0 ? null : Math.floor((done / counted) * 100),
+    percent: counted === 0 ? null : Math.floor((done * 100) / counted),
   };
 }
 
