@@ -25,10 +25,12 @@ export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEdit
   const [editing, setEditing] = useState(startEditing);
   const [error, setError] = useState('');
   const saving = useRef(false);
+  const selectedOnce = useRef(false); // select a new item's placeholder title on first focus only
   const unsaved = useRef(new Set<HTMLFormElement>());
   const touch = (e: FormEvent<HTMLFormElement>) => unsaved.current.add(e.currentTarget);
   const discardOk = () => ![...unsaved.current].some((f) => f.isConnected) || confirm('Discard unsaved changes?');
-  const close = () => { if (discardOk()) onClose(); };
+  // A pending save/add finishes first, so its completion can't act on a panel the user has since left.
+  const close = () => { if (!saving.current && discardOk()) onClose(); };
   const toggleEditing = () => {
     if (saving.current || (editing && !discardOk())) return;
     unsaved.current.clear(); setError(''); setEditing(!editing);
@@ -115,7 +117,7 @@ export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEdit
 
       {editing ? (
         <form className="stack" onSubmit={save} onInput={touch}>
-          <input readOnly={busy} name="title" data-autofocus={startEditing || undefined} onFocus={(e) => startEditing && e.currentTarget.select()} aria-label="Title" defaultValue={item.title} maxLength={LIMITS.title} />
+          <input readOnly={busy} name="title" data-autofocus={startEditing || undefined} onFocus={(e) => { if (startEditing && !selectedOnce.current) { selectedOnce.current = true; e.currentTarget.select(); } }} aria-label="Title" defaultValue={item.title} maxLength={LIMITS.title} />
           <textarea readOnly={busy} name="description" aria-label="Description (Markdown)" rows={8} defaultValue={item.description} maxLength={LIMITS.text} />
           <button className="primary" disabled={busy}>Save</button>
         </form>
