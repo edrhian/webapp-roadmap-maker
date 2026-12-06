@@ -221,6 +221,15 @@ describe('third review regressions', () => {
     await importRoadmaps(list.filter((_, i) => fits[i]), 'replace', seen.filter((_, i) => fits[i]));
     expect((await listRoadmaps()).valid.map((r) => r.title)).toContain('other');
   });
+  it('keeps only a size and hash per previewed row, and still notices changes', async () => {
+    const r = { ...newRoadmap('snap'), description: 'secret-body '.repeat(50) };
+    await db.roadmaps.put(r);
+    const [seen] = await snapshotMatches([r]);
+    expect(seen!.length).toBeLessThan(40);
+    expect(seen).not.toContain('secret');
+    await db.roadmaps.put({ ...r, description: 'changed' });
+    expect(await snapshotMatches([r])).not.toEqual([seen]);
+  });
   it('does not expand a large declared part total', () => {
     expect(missingParts([{ id: 'a', part: 1, total: 99_999 }])).toEqual([{ total: 99_999, count: 99_998, listed: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11] }]);
   });

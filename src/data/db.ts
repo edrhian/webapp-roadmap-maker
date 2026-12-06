@@ -29,9 +29,9 @@ export async function listRoadmaps() {
 }
 
 /** An already oversized roadmap (`old`) may still be changed if the result is smaller. */
-export function canStore(next: Roadmap, old?: Roadmap) {
+export function canStore(next: Roadmap, oldBytes?: number) {
   const size = restorableBytes(next);
-  return size <= LIMITS.fileBytes || (!!old && size < restorableBytes(old));
+  return size <= LIMITS.fileBytes || (oldBytes !== undefined && size < oldBytes);
 }
 
 /**
@@ -39,21 +39,22 @@ export function canStore(next: Roadmap, old?: Roadmap) {
  * is compared with whatever an earlier entry with the same id will have stored by then.
  */
 export function planImport(list: Roadmap[], onConflict: 'copy' | 'replace', previewed: (string | null)[]) {
-  const written = new Map<string, Roadmap>();
+  const written = new Map<string, number>(); // id -> size of what an earlier entry will have stored
   return list.map((r, i) => {
     const row = previewed[i];
     if (onConflict === 'replace' && row === UNCOMPARABLE) return false;
-    const old = onConflict === 'replace' ? (written.get(r.id) ?? (row ? (JSON.parse(row) as Roadmap) : undefined)) : undefined;
+    const old = onConflict === 'replace' ? (written.get(r.id) ?? (row ? Number(row.split('|')[0]) : undefined)) : undefined;
     const fits = canStore(r, old);
-    if (fits) written.set(r.id, r);
+    if (fits) written.set(r.id, restorableBytes(r));
     return fits;
   });
 }
 
 export async function saveRoadmap(r: Roadmap) {
   const next = roadmapSchema.parse(r);
-  if (!canStore(next) && !canStore(next, await db.roadmaps.get(next.id))) {
-    throw new Error('This roadmap would be too large to restore from a backup (10 MB limit).');
+  if (!canStore(next)) {
+    const old = await db.roadmaps.get(next.id);
+    if (!old || !canStore(next, restorableBytes(old))) throw new Error('This roadmap would be too large to restore from a backup (10 MB limit).');
   }
   await db.roadmaps.put(next);
 }
@@ -90,9 +91,23 @@ export class LibraryChangedError extends Error {
 /** A stored row that exists but cannot be serialized, so Replace cannot compare it. */
 export const UNCOMPARABLE = 'uncomparable';
 
+/** 53-bit non-cryptographic hash (cyrb53): only detects that a row changed, so previews don't hold whole rows in memory. */
+function hash(text: string) {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `${text.length}:${(4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)}`;
+}
+
 function fingerprint(row: unknown) {
   try {
-    return JSON.stringify(row);
+    // size (for planning a Replace) and a hash (to detect changes); never the row itself
+    return `${restorableBytes(row as Roadmap)}|${hash(JSON.stringify(row))}`;
   } catch {
     return UNCOMPARABLE; // e.g. a BigInt or a cycle written by something other than this app
   }
