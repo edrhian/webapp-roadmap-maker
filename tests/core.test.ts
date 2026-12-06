@@ -355,6 +355,12 @@ describe('tags and schema v2', () => {
     const [imported] = parseImport(JSON.stringify(file));
     expect([imported.title, imported.schemaVersion, imported.tags]).toEqual(['old file', 2, []]);
   });
+  it('ignores a stray tags key in a v1 payload, as the old reader did', () => {
+    const { tags: _t, ...rest } = newRoadmap('odd');
+    const parsed = roadmapSchema.parse({ ...rest, schemaVersion: 1, tags: { not: 'a list' } });
+    expect(parsed.tags).toEqual([]);
+    expect(roadmapSchema.safeParse({ ...rest, schemaVersion: 2, tags: { not: 'a list' } }).success).toBe(false);
+  });
   it('rejects unknown versions, too many, too long, duplicate and control-character tags', () => {
     const base = newRoadmap('t');
     expect(roadmapSchema.safeParse({ ...base, schemaVersion: 3 }).success).toBe(false);

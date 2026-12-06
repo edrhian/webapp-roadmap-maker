@@ -64,7 +64,11 @@ const item = {
 const subNode = z.object({ ...item, children: z.array(z.never()).max(0).default([]) });
 const node = z.object({ ...item, children: z.array(subNode).max(LIMITS.children).default([]) });
 
-export const roadmapSchema = z.object({
+// A v1 payload predates tags, so a `tags` key in one is an unknown field and is ignored, as before.
+const dropV1Tags = (v: unknown) =>
+  v && typeof v === 'object' && (v as { schemaVersion?: unknown }).schemaVersion === 1 ? { ...v, tags: undefined } : v;
+
+export const roadmapSchema = z.preprocess(dropV1Tags, z.object({
   // v1 files and stored rows (no tags) are accepted and come out as v2 with an empty tag list.
   schemaVersion: z.union([z.literal(1), z.literal(2)]).transform(() => 2 as const),
   id,
@@ -74,7 +78,7 @@ export const roadmapSchema = z.object({
   nodes: z.array(node).max(LIMITS.nodes).default([]),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
-});
+}));
 
 export type Roadmap = z.infer<typeof roadmapSchema>;
 export type RoadmapNode = Roadmap['nodes'][number];
