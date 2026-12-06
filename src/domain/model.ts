@@ -35,9 +35,12 @@ export function safeUrl(raw: string): string | null {
 const id = z.string().min(1).max(100);
 const title = z.string().trim().min(1).max(LIMITS.title);
 const text = z.string().max(LIMITS.text).default('');
-const tag = z.string().trim().min(1).max(LIMITS.tag).regex(/^[^\p{Cc}]*$/u, 'No control characters.');
+// Stored tags are always in the form the editor produces: single spaces, no commas, no control characters.
+const tag = z.string().transform((s) => s.replace(/\s+/g, ' ').trim())
+  .pipe(z.string().min(1).max(LIMITS.tag).regex(/^[^,\p{Cc}]*$/u, 'No commas or control characters.'));
+// toLowerCase (not toLocaleLowerCase): uniqueness must not depend on the reader's locale.
 const tags = z.array(tag).max(LIMITS.tags).default([])
-  .refine((t) => new Set(t.map((x) => x.toLocaleLowerCase())).size === t.length, 'Duplicate tags.');
+  .refine((t) => new Set(t.map((x) => x.toLowerCase())).size === t.length, 'Duplicate tags.');
 
 const resource = z.object({
   id,

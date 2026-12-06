@@ -361,7 +361,9 @@ describe('tags and schema v2', () => {
     expect(roadmapSchema.safeParse({ ...base, tags: Array.from({ length: LIMITS.tags + 1 }, (_, i) => `t${i}`) }).success).toBe(false);
     expect(roadmapSchema.safeParse({ ...base, tags: ['x'.repeat(LIMITS.tag + 1)] }).success).toBe(false);
     expect(roadmapSchema.safeParse({ ...base, tags: ['Web', 'web'] }).success).toBe(false);
-    expect(roadmapSchema.safeParse({ ...base, tags: ['a\nb'] }).success).toBe(false);
+    expect(roadmapSchema.safeParse({ ...base, tags: ['a\u0007b'] }).success).toBe(false);
+    expect(roadmapSchema.safeParse({ ...base, tags: ['a,b'] }).success).toBe(false);
+    expect(roadmapSchema.safeParse({ ...base, tags: ['a   b\n c'] }).data?.tags).toEqual(['a b c']);
     expect(roadmapSchema.safeParse({ ...base, tags: ['  web  '] }).data?.tags).toEqual(['web']);
   });
   it('reads a row stored before tags existed', async () => {
@@ -371,6 +373,10 @@ describe('tags and schema v2', () => {
     const { valid, damaged } = await listRoadmaps();
     expect([valid.length, damaged.length, valid[0].schemaVersion, valid[0].tags]).toEqual([1, 0, 2, []]);
     await db.roadmaps.clear();
+  });
+  it('keeps every stored tag exactly through the editor (join, then parse)', () => {
+    const stored = roadmapSchema.parse({ ...newRoadmap('rt'), tags: ['  two   words ', 'Ünï', 'a b', 'İstanbul', 'x'.repeat(LIMITS.tag)] }).tags;
+    expect(parseTags(stored.join(', '))).toEqual(stored);
   });
   it('cleans typed tags and enforces the limits', () => {
     expect(parseTags(' Web ,  front   end,web,, ')).toEqual(['Web', 'front end']);

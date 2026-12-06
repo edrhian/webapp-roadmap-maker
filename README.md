@@ -28,4 +28,6 @@ Read SECURITY.md before putting anything important in the app.
 
 Roadmaps are saved as schema version 2 (version 1 plus an optional `tags` list). Version 1 backups and
 rows already stored in the browser are still read, and become version 2 the next time they are saved.
-Files exported by this version cannot be imported by an older build of the app.
+Files exported by this version cannot be imported by an older build of the app, and an older build that
+opens this browser's data would wrongly list version 2 roadmaps as damaged (it asks before deleting
+anything; decline). Use the same build for all tabs.

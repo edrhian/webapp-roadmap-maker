@@ -1,5 +1,5 @@
 import type { IndexableType } from 'dexie';
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { LibraryChangedError, UNCOMPARABLE, db, deleteDamaged, importRoadmaps, planImport, saveRoadmap, snapshotMatches, wipeAll } from '../data/db';
 import { sampleRoadmap } from '../data/sample';
 import { allTags, hasTags } from '../domain/logic';
@@ -22,8 +22,9 @@ export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: Index
   const needle = query.trim().toLocaleLowerCase();
   const [picked, setPicked] = useState<string[]>([]);
   const tagList = allTags(valid);
-  // A tag that no roadmap uses any more can't stay selected.
-  const active = picked.filter((p) => tagList.some((t) => t.toLocaleLowerCase() === p.toLocaleLowerCase()));
+  // A tag that no roadmap uses any more can't stay selected (pruned below, so it can't come back by itself).
+  const active = picked.filter((p) => tagList.some((t) => t.toLowerCase() === p.toLowerCase()));
+  useEffect(() => { if (active.length !== picked.length) setPicked(active); }, [active.length, picked.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = valid.filter((r) => hasTags(r, active) && `${r.title}\n${r.description}\n${r.tags.join(' ')}`.toLocaleLowerCase().includes(needle));
 
   async function create(e: FormEvent<HTMLFormElement>) {
@@ -104,8 +105,8 @@ export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: Index
           {tagList.length > 0 && (
             <div className="tagfilter" role="group" aria-label="Filter by tag">
               {tagList.map((t) => {
-                const on = active.some((p) => p.toLocaleLowerCase() === t.toLocaleLowerCase());
-                return <button key={t} aria-pressed={on} onClick={() => setPicked(on ? active.filter((p) => p.toLocaleLowerCase() !== t.toLocaleLowerCase()) : [...active, t])}>{t}</button>;
+                const on = active.some((p) => p.toLowerCase() === t.toLowerCase());
+                return <button key={t} aria-pressed={on} onClick={() => setPicked(on ? active.filter((p) => p.toLowerCase() !== t.toLowerCase()) : [...active, t])}>{t}</button>;
               })}
               {active.length > 0 && <button className="clear" onClick={() => setPicked([])}>Clear</button>}
             </div>

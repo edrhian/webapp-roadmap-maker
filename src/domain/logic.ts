@@ -86,7 +86,7 @@ export function parseTags(input: string): string[] {
   const out: string[] = [];
   for (const raw of input.split(',')) {
     const t = raw.replace(/\s+/g, ' ').trim();
-    const key = t.toLocaleLowerCase();
+    const key = t.toLowerCase();
     if (!t || seen.has(key)) continue;
     if (t.length > LIMITS.tag) throw new Error(`A tag can have at most ${LIMITS.tag} characters: "${t.slice(0, 12)}…"`);
     seen.add(key);
@@ -99,9 +99,9 @@ export function parseTags(input: string): string[] {
 /** Every tag in use, one spelling each (the first seen), sorted. */
 export function allTags(roadmaps: Roadmap[]): string[] {
   const byKey = new Map<string, string>();
-  for (const r of roadmaps) for (const t of r.tags) if (!byKey.has(t.toLocaleLowerCase())) byKey.set(t.toLocaleLowerCase(), t);
+  for (const r of roadmaps) for (const t of r.tags) if (!byKey.has(t.toLowerCase())) byKey.set(t.toLowerCase(), t);
   return [...byKey.values()].sort((a, b) => a.localeCompare(b));
 }
 
 /** True when the roadmap has every one of `wanted` (case-insensitive). */
-export const hasTags = (r: Roadmap, wanted: string[]) => wanted.every((w) => r.tags.some((t) => t.toLocaleLowerCase() === w.toLocaleLowerCase()));
+export const hasTags = (r: Roadmap, wanted: string[]) => wanted.every((w) => r.tags.some((t) => t.toLowerCase() === w.toLowerCase()));
