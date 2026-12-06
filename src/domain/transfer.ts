@@ -12,8 +12,15 @@ export type Backup = z.infer<typeof backupSchema>;
 
 const MAX_OMITTED = 9_999_999;
 
+const FULL = 'local-roadmaps';
+/**
+ * Marks a split or incomplete backup. Readers that predate it reject the file instead of
+ * restoring it as if it were the whole library.
+ */
+const PARTIAL = 'local-roadmaps-partial';
+
 const bundleSchema = z.object({
-  format: z.literal('local-roadmaps'),
+  format: z.enum([FULL, PARTIAL]), // older partial backups still carry the FULL marker
   backup: backupSchema.optional(),
   /** How many roadmaps "Export all" had to leave out of this backup. */
   omitted: z.number().int().min(1).max(MAX_OMITTED).optional(),
@@ -21,7 +28,7 @@ const bundleSchema = z.object({
 });
 
 export const exportJson = (roadmaps: Roadmap[], backup?: Backup, omitted?: number) =>
-  JSON.stringify({ format: 'local-roadmaps', backup, omitted: omitted || undefined, roadmaps }, null, 2);
+  JSON.stringify({ format: backup || omitted ? PARTIAL : FULL, backup, omitted: omitted || undefined, roadmaps }, null, 2);
 
 /** A copy of data the app cannot restore. The different `format` stops it passing for a backup. */
 export const rawJson = (roadmaps: Roadmap[]) => JSON.stringify({ format: 'local-roadmaps-raw', roadmaps }, null, 2);
@@ -110,6 +117,13 @@ export function missingParts(backups: Backup[]) {
     });
 }
 
+/** Bounds the memory and main-thread work of one selection. Call before reading any file. */
+export function checkSelection(sizes: number[]) {
+  if (sizes.length > LIMITS.selectionFiles || sizes.reduce((a, b) => a + b, 0) > LIMITS.selectionBytes) {
+    throw new Error('Selection is too large (at most 100 files and 50 MB together). Import in smaller batches.');
+  }
+}
+
 export type Bundle = { roadmaps: Roadmap[]; backup?: Backup; omitted?: number };
 
 /**
@@ -139,6 +153,7 @@ export function mergeFiles(files: { name: string; text: string }[]) {
       }
       omitted = Math.max(omitted, bundle.omitted ?? 0);
       list.push(...bundle.roadmaps);
+      if (list.length > LIMITS.selectionRoadmaps) throw new Error('Selection holds more than 1000 roadmaps. Import in smaller batches.');
     } catch (e) {
       throw new Error(`${name}: ${(e as Error).message}`);
     }

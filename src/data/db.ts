@@ -1,4 +1,4 @@
-import Dexie, { type Table } from 'dexie';
+import Dexie, { type IndexableType, type Table } from 'dexie';
 import { LIMITS, newId, roadmapSchema, type Roadmap } from '../domain/model';
 import { restorableBytes } from '../domain/transfer';
 
@@ -16,11 +16,11 @@ export async function listRoadmaps() {
   // Not via the updatedAt index: it omits rows whose timestamp is missing or not a valid key.
   const rows = await db.roadmaps.toArray();
   const valid: Roadmap[] = [];
-  const damaged: string[] = [];
+  const damaged: IndexableType[] = []; // exact primary keys: converting them could hit another row
   for (const row of rows) {
     const r = roadmapSchema.safeParse(row);
     if (r.success) valid.push(r.data);
-    else damaged.push(String(row.id));
+    else damaged.push(row.id);
   }
   // Newest first, ties by id descending (the order the index gave).
   const desc = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
@@ -42,6 +42,7 @@ export function planImport(list: Roadmap[], onConflict: 'copy' | 'replace', prev
   const written = new Map<string, Roadmap>();
   return list.map((r, i) => {
     const row = previewed[i];
+    if (onConflict === 'replace' && row === UNCOMPARABLE) return false;
     const old = onConflict === 'replace' ? (written.get(r.id) ?? (row ? (JSON.parse(row) as Roadmap) : undefined)) : undefined;
     const fits = canStore(r, old);
     if (fits) written.set(r.id, r);
@@ -69,16 +70,38 @@ export async function editRoadmap(id: string, change: (r: Roadmap) => Roadmap) {
 export const deleteRoadmap = (id: string) => db.roadmaps.delete(id);
 export const wipeAll = () => db.roadmaps.clear();
 
+/** Deletes only rows that are still damaged at the moment of deletion. */
+export async function deleteDamaged(keys: IndexableType[]) {
+  await db.transaction('rw', db.roadmaps, async () => {
+    const table = db.roadmaps as unknown as Table<unknown, IndexableType>;
+    for (const key of keys) {
+      const row = await table.get(key);
+      if (row !== undefined && !roadmapSchema.safeParse(row).success) await table.delete(key);
+    }
+  });
+}
+
 export class LibraryChangedError extends Error {
   constructor() {
     super('Your library changed since the import preview. Nothing was imported. Please review and confirm again.');
   }
 }
 
+/** A stored row that exists but cannot be serialized, so Replace cannot compare it. */
+export const UNCOMPARABLE = 'uncomparable';
+
+function fingerprint(row: unknown) {
+  try {
+    return JSON.stringify(row);
+  } catch {
+    return UNCOMPARABLE; // e.g. a BigInt or a cycle written by something other than this app
+  }
+}
+
 /** The stored rows an import would collide with, for comparing preview and commit. */
 export async function snapshotMatches(list: Roadmap[]) {
   const rows = await db.roadmaps.bulkGet(list.map((r) => r.id));
-  return rows.map((row) => (row ? JSON.stringify(row) : null));
+  return rows.map((row) => (row ? fingerprint(row) : null));
 }
 
 /** The title suffix is dropped when it would be what pushes the copy over the size limit. */
@@ -93,7 +116,7 @@ export async function importRoadmaps(list: Roadmap[], onConflict: 'copy' | 'repl
   await db.transaction('rw', db.roadmaps, async () => {
     if (onConflict === 'replace' && previewed) {
       const current = await snapshotMatches(list);
-      if (current.some((row, i) => row !== previewed[i])) throw new LibraryChangedError();
+      if (current.some((row, i) => row === UNCOMPARABLE || row !== previewed[i])) throw new LibraryChangedError();
     }
     for (const r of list) {
       const exists = await db.roadmaps.get(r.id);

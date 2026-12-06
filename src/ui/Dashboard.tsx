@@ -1,14 +1,15 @@
+import type { IndexableType } from 'dexie';
 import { useRef, useState, type FormEvent } from 'react';
-import { LibraryChangedError, db, deleteRoadmap, importRoadmaps, planImport, saveRoadmap, snapshotMatches, wipeAll } from '../data/db';
+import { LibraryChangedError, UNCOMPARABLE, db, deleteDamaged, deleteRoadmap, importRoadmaps, planImport, saveRoadmap, snapshotMatches, wipeAll } from '../data/db';
 import { sampleRoadmap } from '../data/sample';
 import { LIMITS, newRoadmap, type Roadmap } from '../domain/model';
-import { mergeFiles, missingParts, resetProgress } from '../domain/transfer';
+import { checkSelection, mergeFiles, missingParts, resetProgress } from '../domain/transfer';
 import { Dialog, Progress, download, report, slug } from './common';
 import { StorageInfo } from './StorageInfo';
 
 type Selection = ReturnType<typeof mergeFiles>;
 
-export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: string[] }) {
+export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: IndexableType[] }) {
   const [pending, setPending] = useState<(Selection & { previewed: (string | null)[] }) | null>(null);
   // Bumped whenever a preview is started or dismissed, so late async results can be ignored.
   const generation = useRef(0);
@@ -30,6 +31,7 @@ export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: strin
     if (!files.length) return;
     const current = ++generation.current;
     try {
+      checkSelection(files.map((file) => file.size));
       const read: { name: string; text: string }[] = [];
       for (const file of files) {
         if (file.size > LIMITS.fileBytes) throw new Error(`${file.name}: File is larger than 10 MB.`);
@@ -107,7 +109,7 @@ export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: strin
       {damaged.length > 0 && (
         <div className="card warn" role="alert">
           {damaged.length} stored roadmap(s) failed validation and are hidden.{' '}
-          <button className="danger" onClick={() => confirm('Permanently remove the damaged entries?') && db.roadmaps.bulkDelete(damaged).catch(report)}>Remove them</button>
+          <button className="danger" onClick={() => confirm('Permanently remove the damaged entries?') && deleteDamaged(damaged).catch(report)}>Remove them</button>
         </div>
       )}
 
@@ -115,7 +117,13 @@ export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: strin
 
       {pending && (
         <Dialog title="Import roadmaps" onClose={dismiss}>
-          <ul>{pending.list.map((r, i) => <li key={i}>{r.title}{!fits[i] && <span className="warn"> (too large, will be skipped)</span>}</li>)}</ul>
+          <ul>{pending.list.map((r, i) => <li key={i}>{r.title}{!fits[i] && (
+            <span className="warn">
+              {mode === 'replace' && pending.previewed[i] === UNCOMPARABLE
+                ? ' (stored version cannot be compared, will be skipped; use Keep both)'
+                : ' (too large, will be skipped)'}
+            </span>
+          )}</li>)}</ul>
           {incomplete.slice(0, 5).map((set, i) => (
             <p key={i} className="warn" role="alert">
               Split backup: missing part {set.listed.join(', ')}{set.count > set.listed.length && ` and ${set.count - set.listed.length} more`} of {set.total} from this selection. Select all parts together, or import the others afterwards.

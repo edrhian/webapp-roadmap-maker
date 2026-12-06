@@ -2,9 +2,9 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { newItem, newRoadmap, safeUrl, LIMITS, type Status } from '../src/domain/model';
 import { progress } from '../src/domain/logic';
-import { exportJson, exportParts, mergeFiles, missingParts, parseBundle, rawJson, parseImport, resetProgress, restorableBytes } from '../src/domain/transfer';
+import { exportJson, exportParts, checkSelection, mergeFiles, missingParts, parseBundle, rawJson, parseImport, resetProgress, restorableBytes } from '../src/domain/transfer';
 import { sampleRoadmap } from '../src/data/sample';
-import { LibraryChangedError, canStore, db, planImport, editRoadmap, importRoadmaps, listRoadmaps, saveRoadmap, snapshotMatches } from '../src/data/db';
+import { LibraryChangedError, UNCOMPARABLE, canStore, db, deleteDamaged, planImport, editRoadmap, importRoadmaps, listRoadmaps, saveRoadmap, snapshotMatches } from '../src/data/db';
 
 const withStatuses = (...s: Status[]) => ({ ...newRoadmap('x'), nodes: s.map((status) => ({ ...newItem('n'), status })) });
 const exportBytes = (list: ReturnType<typeof sampleRoadmap>[]) => new TextEncoder().encode(exportJson(list)).length;
@@ -223,5 +223,48 @@ describe('third review regressions', () => {
   });
   it('does not expand a large declared part total', () => {
     expect(missingParts([{ id: 'a', part: 1, total: 99_999 }])).toEqual([{ total: 99_999, count: 99_998, listed: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11] }]);
+  });
+});
+
+describe('fourth review regressions', () => {
+  beforeEach(() => db.roadmaps.clear());
+  const MB = 1024 * 1024;
+
+  it('bounds a whole selection', () => {
+    expect(() => checkSelection(Array(5).fill(10 * MB))).not.toThrow();
+    expect(() => checkSelection([...Array(5).fill(10 * MB), 1])).toThrow(/too large/);
+    expect(() => checkSelection(Array(101).fill(1))).toThrow(/too large/);
+    const files = [0, 1, 2].map((i) => ({ name: `${i}`, text: exportJson(Array.from({ length: 400 }, () => newRoadmap('x'))) }));
+    expect(() => mergeFiles(files)).toThrow(/1000/);
+  });
+  it('marks partial backups so older readers reject them', () => {
+    const format = (json: string) => JSON.parse(json).format;
+    expect(format(exportParts([newRoadmap('x')]).parts[0])).toBe('local-roadmaps');
+    const { parts } = exportParts(Array.from({ length: LIMITS.roadmaps + 1 }, () => newRoadmap('x')));
+    expect(parts.map(format)).toEqual(['local-roadmaps-partial', 'local-roadmaps-partial']);
+    expect(format(exportJson([newRoadmap('x')], undefined, 1))).toBe('local-roadmaps-partial');
+    expect(parts.map((p) => parseImport(p).length)).toEqual([LIMITS.roadmaps, 1]);
+    const previous = { ...JSON.parse(parts[0]), format: 'local-roadmaps' };
+    expect(parseBundle(JSON.stringify(previous)).backup?.part).toBe(1);
+  });
+  it('removes a damaged row by its exact key, never a healthy look-alike', async () => {
+    await saveRoadmap({ ...newRoadmap('healthy'), id: '7' });
+    await db.roadmaps.put({ id: 7 } as never);
+    const { damaged } = await listRoadmaps();
+    expect(damaged).toEqual([7]);
+    await deleteDamaged([...damaged, '7']);
+    expect(await db.roadmaps.toCollection().primaryKeys()).toEqual(['7']);
+  });
+  it('previews and keeps both when a stored match cannot be serialized', async () => {
+    const r = sampleRoadmap();
+    await db.roadmaps.put({ ...r, extra: 1n } as never);
+    const list = [r, newRoadmap('other')];
+    const seen = await snapshotMatches(list);
+    expect(seen).toEqual([UNCOMPARABLE, null]);
+    expect(planImport(list, 'replace', seen)).toEqual([false, true]);
+    expect(planImport(list, 'copy', seen)).toEqual([true, true]);
+    await expect(importRoadmaps([r], 'replace', [UNCOMPARABLE])).rejects.toThrow(LibraryChangedError);
+    await importRoadmaps(list, 'copy', seen);
+    expect(await db.roadmaps.count()).toBe(3);
   });
 });

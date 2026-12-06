@@ -11,7 +11,8 @@ Requires Node.js `^22.12.0 || ^24.0.0 || >=26.0.0`.
   move or delete it, or to manage its resources.
 - **Backups:** "Export all" on the dashboard. A large library is split into several files (your
   browser may ask to allow multiple downloads). To restore, select all of them in "Import JSON",
-  which warns about missing parts. A single roadmap can be at most 10 MB when exported; larger
+  which warns about missing parts (limit per selection: 100 files, 50 MB, 1000 roadmaps; import
+  bigger sets in batches). Split and incomplete backups need this version or later to import. A single roadmap can be at most 10 MB when exported; larger
   ones are listed and, if you agree, left out of an "incomplete" backup. You can also save a raw
   copy of them to keep the data, but the app cannot import that file.
 
