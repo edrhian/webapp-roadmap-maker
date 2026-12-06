@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { deleteRoadmap, editRoadmap } from '../data/db';
-import { addNodeAfter, addSubNode, findItem, updateItem } from '../domain/logic';
+import { addNodeAfter, addSubNode, canMove, findItem, moveItem, updateItem } from '../domain/logic';
 import { LIMITS, newItem, type Item, type Roadmap, type Status } from '../domain/model';
 import { Progress, download, report, slug } from './common';
 import { ItemPanel } from './ItemPanel';
@@ -32,6 +32,7 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
 
   const card = (i: Item, kind: 'parent' | 'sub') => (
     <NodeCard item={i} kind={kind} editing={editing} onOpen={() => { if (!adding.current) setSelected(i.id); }} onAdd={(k) => void add(k, i.id)}
+      move={canMove(roadmap, i.id)} onMove={(by) => void edit((r) => moveItem(r, i.id, by))}
       onStatus={(status: Status) => void edit((r) => updateItem(r, i.id, { status }))} />
   );
 
@@ -85,7 +86,7 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
         <ItemPanel key={item.id} item={item} edit={edit} onClose={() => setSelected(null)}
           roadmapEditing={editing} startEditing={justAdded === item.id}
           kind={roadmap.nodes.some((n) => n.id === item.id) ? 'parent' : 'sub'}
-          onAdd={(k) => add(k, item.id)} />
+          onAdd={(k) => add(k, item.id)} move={canMove(roadmap, item.id)} />
       )}
     </>
   );
