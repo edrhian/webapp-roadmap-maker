@@ -12,6 +12,7 @@ type Props = {
   roadmapEditing: boolean; // status is locked while the roadmap structure is being edited
   startEditing: boolean;
   onAdd: (kind: 'node' | 'sub') => Promise<boolean>;
+  move: { up: boolean; down: boolean };
 };
 
 function ExternalLink({ href, children }: { href?: string; children?: React.ReactNode }) {
@@ -21,7 +22,7 @@ function ExternalLink({ href, children }: { href?: string; children?: React.Reac
   return <><a href={url} target="_blank" rel="noopener noreferrer">{children}</a> <small className="host">({new URL(url).host})</small></>;
 }
 
-export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEditing, onAdd }: Props) {
+export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEditing, onAdd, move }: Props) {
   const [editing, setEditing] = useState(startEditing);
   const [error, setError] = useState('');
   const saving = useRef(false);
@@ -95,9 +96,11 @@ export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEdit
     <Dialog side title={item.title} onClose={onClose} onDismiss={close}>
       <div className="toolbar">
         <button disabled={busy} onClick={toggleEditing}>{editing ? 'Stop editing' : 'Edit'}</button>
+        {(editing || roadmapEditing) && <>
+          <button disabled={busy || !move.up} onClick={() => edit((r) => moveItem(r, item.id, -1))}>Move up</button>
+          <button disabled={busy || !move.down} onClick={() => edit((r) => moveItem(r, item.id, 1))}>Move down</button>
+        </>}
         {editing && <>
-          <button onClick={() => edit((r) => moveItem(r, item.id, -1))}>Move up</button>
-          <button onClick={() => edit((r) => moveItem(r, item.id, 1))}>Move down</button>
           <button className="danger" disabled={busy} onClick={() => { if (confirm(`Delete "${item.title}"${item.children.length ? ' and its sub-nodes' : ''}?`)) { edit((r) => removeItem(r, item.id)); onClose(); } }}>Delete</button>
         </>}
       </div>

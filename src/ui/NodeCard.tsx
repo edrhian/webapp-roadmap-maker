@@ -15,10 +15,12 @@ type Props = {
   onOpen: () => void;
   onStatus: (s: Status) => void;
   onAdd: (kind: AddKind) => void;
+  move: { up: boolean; down: boolean };
+  onMove: (by: -1 | 1) => void;
 };
 
 /** While the roadmap is being edited the hover bar offers adds, not status changes. */
-export function NodeCard({ item, kind, editing, onOpen, onStatus, onAdd }: Props) {
+export function NodeCard({ item, kind, editing, onOpen, onStatus, onAdd, move, onMove }: Props) {
   const blur = (e: React.MouseEvent<HTMLButtonElement>) => { if (e.detail) e.currentTarget.blur(); };
   return (
     <div className="slot">
@@ -32,6 +34,8 @@ export function NodeCard({ item, kind, editing, onOpen, onStatus, onAdd }: Props
           <div>
             {kind === 'parent' && <button className="add" onClick={(e) => { onAdd('node'); blur(e); }}>+ Add node</button>}
             <button className="add" onClick={(e) => { onAdd('sub'); blur(e); }}>+ Add sub-node</button>
+            <button disabled={!move.up} aria-label={`Move ${item.title} up`} onClick={(e) => { onMove(-1); blur(e); }}><span aria-hidden>↑</span></button>
+            <button disabled={!move.down} aria-label={`Move ${item.title} down`} onClick={(e) => { onMove(1); blur(e); }}><span aria-hidden>↓</span></button>
           </div>
         </div>
       ) : (

@@ -46,6 +46,14 @@ function swap<T extends { id: string }>(list: T[], id: string, by: -1 | 1): T[] 
   return copy;
 }
 
+/** Where an item sits among its siblings: a node among nodes, a sub-node among its parent's sub-nodes. */
+export function canMove(r: Roadmap, id: string): { up: boolean; down: boolean } {
+  const list = r.nodes.some((n) => n.id === id) ? r.nodes : r.nodes.find((n) => n.children.some((c) => c.id === id))?.children;
+  const i = list ? list.findIndex((x) => x.id === id) : -1;
+  return { up: i > 0, down: i >= 0 && i < list!.length - 1 };
+}
+
+/** Moves a node (with its sub-nodes) or a sub-node one place up (-1) or down (1) among its siblings. */
 export function moveItem(r: Roadmap, id: string, by: -1 | 1): Roadmap {
   const nodes: RoadmapNode[] = swap(r.nodes, id, by);
   return { ...r, nodes: nodes.map((n) => ({ ...n, children: swap(n.children, id, by) })) };

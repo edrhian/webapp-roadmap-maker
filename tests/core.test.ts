@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { newItem, newRoadmap, safeUrl, LIMITS, type Status } from '../src/domain/model';
-import { addNodeAfter, addSubNode, progress } from '../src/domain/logic';
+import { addNodeAfter, canMove, moveItem, addSubNode, progress } from '../src/domain/logic';
 import { exportJson, exportParts, checkSelection, mergeFiles, missingParts, parseBundle, rawJson, parseImport, resetProgress, restorableBytes } from '../src/domain/transfer';
 import { sampleRoadmap } from '../src/data/sample';
 import { LibraryChangedError, UNCOMPARABLE, canStore, db, deleteDamaged, planImport, editRoadmap, importRoadmaps, listRoadmaps, saveRoadmap, snapshotMatches } from '../src/data/db';
@@ -308,5 +308,37 @@ describe('adding nodes', () => {
     const q = road();
     q.nodes[0].children = Array.from({ length: LIMITS.children }, () => ({ ...newItem('c'), children: [] }));
     expect(() => addSubNode(q, q.nodes[0].id, { ...newItem('s'), children: [] })).toThrow(/at most/);
+  });
+});
+
+describe('moving items', () => {
+  const sub = (t: string) => ({ ...newItem(t), children: [] });
+  const road = () => ({ ...newRoadmap('r'), nodes: [
+    { ...newItem('a'), children: [sub('a1'), sub('a2')] },
+    { ...newItem('b'), children: [sub('b1')] },
+    { ...newItem('c'), children: [] },
+  ] });
+  const id = (r: ReturnType<typeof road>, t: string) => [...r.nodes, ...r.nodes.flatMap((n) => n.children)].find((x) => x.title === t)!.id;
+
+  it('moves a node together with its sub-nodes', () => {
+    const r = road();
+    const moved = moveItem(r, id(r, 'a'), 1);
+    expect(moved.nodes.map((n) => n.title)).toEqual(['b', 'a', 'c']);
+    expect(moved.nodes[1].children.map((c) => c.title)).toEqual(['a1', 'a2']);
+  });
+  it('moves a sub-node only among its own siblings', () => {
+    const r = road();
+    const moved = moveItem(r, id(r, 'a2'), -1);
+    expect(moved.nodes[0].children.map((c) => c.title)).toEqual(['a2', 'a1']);
+    expect(moveItem(r, id(r, 'a1'), -1)).toEqual(r); // already first: unchanged, never jumps to another parent
+  });
+  it('reports which directions are possible', () => {
+    const r = road();
+    expect(canMove(r, id(r, 'a'))).toEqual({ up: false, down: true });
+    expect(canMove(r, id(r, 'b'))).toEqual({ up: true, down: true });
+    expect(canMove(r, id(r, 'c'))).toEqual({ up: true, down: false });
+    expect(canMove(r, id(r, 'b1'))).toEqual({ up: false, down: false });
+    expect(canMove(r, id(r, 'a2'))).toEqual({ up: true, down: false });
+    expect(canMove(r, 'gone')).toEqual({ up: false, down: false });
   });
 });
