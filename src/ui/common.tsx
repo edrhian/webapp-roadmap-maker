@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { progress } from '../domain/logic';
 import type { Roadmap } from '../domain/model';
-import { exportParts } from '../domain/transfer';
+import { exportParts, rawJson } from '../domain/transfer';
 
 export function Progress({ roadmap }: { roadmap: Roadmap }) {
   const p = progress(roadmap);
@@ -27,30 +27,35 @@ export function Dialog({ title, onClose, children, side }: { title: string; onCl
   );
 }
 
+function saveFile(json: string, name: string) {
+  const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export function download(roadmaps: Roadmap[], name: string) {
   let result: ReturnType<typeof exportParts>;
   try {
-    result = exportParts(roadmaps); // never hand out a file that could not be restored
+    result = exportParts(roadmaps); // never hand out a backup that could not be restored
   } catch (e) {
     alert(`Export cancelled: the file could not be imported back. ${(e as Error).message}`);
     return;
   }
   const { parts, omitted } = result;
+  const suffixed = (suffix: string) => name.replace(/\.json$/, `${suffix}.json`);
   if (omitted.length) {
     const titles = omitted.map((r) => `• ${r.title}`).join('\n');
-    const problem = `Too large to restore from a backup (10 MB limit):\n${titles}`;
-    if (!parts.length) return alert(`Nothing was exported. ${problem}`);
-    if (!confirm(`${problem}\n\nDownload an INCOMPLETE backup without ${omitted.length === 1 ? 'it' : 'them'}?`)) return;
-    name = name.replace(/\.json$/, '-incomplete.json');
+    const them = omitted.length === 1 ? 'it' : 'them';
+    if (confirm(`Too large to restore from a backup (10 MB limit):\n${titles}\n\nSave a raw copy of ${them}? It keeps the data, but this app CANNOT import it.`)) {
+      saveFile(rawJson(omitted), suffixed('-raw-not-importable'));
+    }
+    if (!parts.length || !confirm(`Download an INCOMPLETE backup of the other roadmaps, without ${them}?`)) return;
+    name = suffixed('-incomplete');
   }
-  parts.forEach((json, i) => {
-    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = parts.length === 1 ? name : name.replace(/\.json$/, `-part${i + 1}of${parts.length}.json`);
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  });
+  parts.forEach((json, i) => saveFile(json, parts.length === 1 ? name : suffixed(`-part${i + 1}of${parts.length}`)));
   if (parts.length > 1) alert(`The backup was split into ${parts.length} files. Allow multiple downloads if asked and check that all arrived. To restore, select them all in "Import JSON".`);
 }
 

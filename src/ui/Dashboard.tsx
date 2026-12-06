@@ -1,13 +1,15 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { LibraryChangedError, canStore, db, deleteRoadmap, importRoadmaps, saveRoadmap, snapshotMatches, wipeAll } from '../data/db';
+import { LibraryChangedError, db, deleteRoadmap, importRoadmaps, planImport, saveRoadmap, snapshotMatches, wipeAll } from '../data/db';
 import { sampleRoadmap } from '../data/sample';
 import { LIMITS, newRoadmap, type Roadmap } from '../domain/model';
-import { missingParts, parseBundle, resetProgress, type Backup } from '../domain/transfer';
+import { mergeFiles, missingParts, resetProgress } from '../domain/transfer';
 import { Dialog, Progress, download, report, slug } from './common';
 import { StorageInfo } from './StorageInfo';
 
+type Selection = ReturnType<typeof mergeFiles>;
+
 export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: string[] }) {
-  const [pending, setPending] = useState<{ list: Roadmap[]; backups: Backup[]; previewed: (string | null)[] } | null>(null);
+  const [pending, setPending] = useState<(Selection & { previewed: (string | null)[] }) | null>(null);
   // Bumped whenever a preview is started or dismissed, so late async results can be ignored.
   const generation = useRef(0);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -28,29 +30,24 @@ export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: strin
     if (!files.length) return;
     const current = ++generation.current;
     try {
-      const list: Roadmap[] = [];
-      const backups: Backup[] = [];
+      const read: { name: string; text: string }[] = [];
       for (const file of files) {
-        try {
-          if (file.size > LIMITS.fileBytes) throw new Error('File is larger than 10 MB.');
-          const bundle = parseBundle(await file.text());
-          list.push(...bundle.roadmaps);
-          if (bundle.backup) backups.push(bundle.backup);
-        } catch (err) {
-          throw new Error(`${file.name}: ${(err as Error).message}`);
-        }
+        if (file.size > LIMITS.fileBytes) throw new Error(`${file.name}: File is larger than 10 MB.`);
+        read.push({ name: file.name, text: await file.text() });
       }
+      const selection = mergeFiles(read);
+      if (current !== generation.current) return; // a newer selection owns the dialog and its choices
       setReset(false);
-      await preview(list, backups, current);
+      await preview(selection, current);
     } catch (err) { report(err); }
   }
 
   /** Always falls back to Copy, so Replace has to be chosen for the state being shown. */
-  async function preview(list: Roadmap[], backups: Backup[], current: number) {
-    const previewed = await snapshotMatches(list);
+  async function preview(selection: Selection, current: number) {
+    const previewed = await snapshotMatches(selection.list);
     if (current !== generation.current) return;
     setMode('copy');
-    setPending({ list, backups, previewed });
+    setPending({ ...selection, previewed });
   }
 
   function dismiss() {
@@ -60,22 +57,20 @@ export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: strin
 
   // What would actually be written, and which of it is too large to store.
   const chosen = pending ? (reset ? pending.list.map(resetProgress) : pending.list) : [];
-  const fits = chosen.map((r, i) => {
-    const old = mode === 'replace' ? pending!.previewed[i] : null;
-    return canStore(r, old ? (JSON.parse(old) as Roadmap) : undefined);
-  });
+  const fits = pending ? planImport(chosen, mode, pending.previewed) : [];
   const importable = fits.filter(Boolean).length;
   const incomplete = missingParts(pending?.backups ?? []);
 
   async function confirmImport() {
-    const { list, backups, previewed } = pending!;
+    const selection = pending!;
+    const { previewed } = selection;
     const current = generation.current;
     try {
       await importRoadmaps(chosen.filter((_, i) => fits[i]), mode, previewed.filter((_, i) => fits[i]));
       if (current === generation.current) dismiss();
     } catch (err) {
       report(err);
-      if (err instanceof LibraryChangedError && current === generation.current) await preview(list, backups, current).catch(report);
+      if (err instanceof LibraryChangedError && current === generation.current) await preview(selection, current).catch(report);
     }
   }
 
@@ -121,9 +116,16 @@ export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: strin
       {pending && (
         <Dialog title="Import roadmaps" onClose={dismiss}>
           <ul>{pending.list.map((r, i) => <li key={i}>{r.title}{!fits[i] && <span className="warn"> (too large, will be skipped)</span>}</li>)}</ul>
-          {incomplete.map((set, i) => (
-            <p key={i} className="warn" role="alert">Split backup: missing part {set.missing.join(', ')} of {set.total} from this selection. Select all parts together, or import the others afterwards.</p>
+          {incomplete.slice(0, 5).map((set, i) => (
+            <p key={i} className="warn" role="alert">
+              Split backup: missing part {set.listed.join(', ')}{set.count > set.listed.length && ` and ${set.count - set.listed.length} more`} of {set.total} from this selection. Select all parts together, or import the others afterwards.
+            </p>
           ))}
+          {incomplete.length > 5 && <p className="warn">{incomplete.length - 5} more split backups are also missing parts.</p>}
+          {pending.omitted > 0 && (
+            <p className="warn" role="alert">Incomplete backup: at least {pending.omitted} roadmap(s) were left out when it was exported.</p>
+          )}
+          {pending.duplicates > 0 && <p>{pending.duplicates} file(s) selected more than once will be read only once.</p>}
           <p>Only import files you trust, and check a link's address before opening it.</p>
           {conflicts > 0 && (
             <fieldset>

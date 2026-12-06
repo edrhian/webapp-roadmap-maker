@@ -10,28 +10,48 @@ const backupSchema = z.object({
 
 export type Backup = z.infer<typeof backupSchema>;
 
+const MAX_OMITTED = 9_999_999;
+
 const bundleSchema = z.object({
   format: z.literal('local-roadmaps'),
   backup: backupSchema.optional(),
+  /** How many roadmaps "Export all" had to leave out of this backup. */
+  omitted: z.number().int().min(1).max(MAX_OMITTED).optional(),
   roadmaps: z.array(roadmapSchema).min(1).max(LIMITS.roadmaps),
 });
 
-export const exportJson = (roadmaps: Roadmap[], backup?: Backup) =>
-  JSON.stringify({ format: 'local-roadmaps', backup, roadmaps }, null, 2);
+export const exportJson = (roadmaps: Roadmap[], backup?: Backup, omitted?: number) =>
+  JSON.stringify({ format: 'local-roadmaps', backup, omitted: omitted || undefined, roadmaps }, null, 2);
+
+/** A copy of data the app cannot restore. The different `format` stops it passing for a backup. */
+export const rawJson = (roadmaps: Roadmap[]) => JSON.stringify({ format: 'local-roadmaps-raw', roadmaps }, null, 2);
 
 const byteLength = (s: string) => new TextEncoder().encode(s).length;
 
 const UUID_SIZED = 'x'.repeat(36);
 const LARGEST_BACKUP: Backup = { id: UUID_SIZED, part: 99_999, total: 99_999 };
 
+/** `x` with its id lengthened to a UUID's size if shorter. Tolerates damaged stored data. */
+function withRoomyId(x: any): any {
+  if (!x || typeof x !== 'object') return x;
+  const idBytes = (id: unknown) => byteLength(JSON.stringify(id) ?? '');
+  return idBytes(x.id) < idBytes(UUID_SIZED) ? { ...x, id: UUID_SIZED } : x;
+}
+
+const mapList = (v: unknown, f: (x: any) => any) => (Array.isArray(v) ? v.map(f) : v);
+
+function roomyItem(item: any): any {
+  if (!item || typeof item !== 'object') return item;
+  return { ...withRoomyId(item), resources: mapList(item.resources, withRoomyId), children: mapList(item.children, roomyItem) };
+}
+
 /**
- * Worst-case size of a file holding this roadmap: as one part of a split backup, and after
- * "Keep both" has given it a new (UUID) id. Within the limit means it can always be restored.
+ * Worst-case size of a file holding this roadmap: as one part of a split or incomplete backup,
+ * and after restoring has given it new (UUID) ids. Within the limit means it can be restored.
  */
 export function restorableBytes(r: Roadmap): number {
-  const idBytes = (id: unknown) => byteLength(JSON.stringify(id) ?? '');
-  const id = idBytes(r.id) < idBytes(UUID_SIZED) ? UUID_SIZED : r.id;
-  return byteLength(exportJson([{ ...r, id }], LARGEST_BACKUP));
+  const roomy = { ...withRoomyId(r), nodes: mapList(r.nodes, roomyItem) } as Roadmap;
+  return byteLength(exportJson([roomy], LARGEST_BACKUP, MAX_OMITTED));
 }
 
 /**
@@ -59,31 +79,77 @@ export function exportParts(roadmaps: Roadmap[]): { parts: string[]; omitted: Ro
   }
   const id = newId();
   const parts = groups.map((g, i) => {
-    const json = exportJson(g, groups.length > 1 ? { id, part: i + 1, total: groups.length } : undefined);
+    const json = exportJson(g, groups.length > 1 ? { id, part: i + 1, total: groups.length } : undefined, omitted.length);
     parseImport(json);
     return json;
   });
   return { parts, omitted };
 }
 
-/** Backup sets among the imported files that do not have all their parts. */
+const LISTED_PARTS = 10;
+
+/**
+ * Backup sets among the imported files that do not have all their parts. Totals come from
+ * the files, so only the first few missing numbers are listed and the rest are just counted.
+ */
 export function missingParts(backups: Backup[]) {
   const sets = new Map<string, { total: number; have: Set<number> }>();
   for (const b of backups) {
-    const key = `${b.id}/${b.total}`;
+    const key = JSON.stringify([b.id, b.total]);
     const set = sets.get(key) ?? { total: b.total, have: new Set<number>() };
     set.have.add(b.part);
     sets.set(key, set);
   }
   return [...sets.values()]
-    .map(({ total, have }) => ({ total, missing: Array.from({ length: total }, (_, i) => i + 1).filter((n) => !have.has(n)) }))
-    .filter((set) => set.missing.length > 0);
+    .filter(({ total, have }) => have.size < total)
+    .map(({ total, have }) => {
+      const listed: number[] = [];
+      const count = total - have.size;
+      for (let n = 1; listed.length < Math.min(count, LISTED_PARTS); n++) if (!have.has(n)) listed.push(n);
+      return { total, count, listed };
+    });
+}
+
+export type Bundle = { roadmaps: Roadmap[]; backup?: Backup; omitted?: number };
+
+/**
+ * Combines the files of one selection. A file selected twice is read once; two different
+ * files claiming the same backup part are rejected.
+ */
+export function mergeFiles(files: { name: string; text: string }[]) {
+  const seen = new Set<string>();
+  const parts = new Set<string>();
+  const list: Roadmap[] = [];
+  const backups: Backup[] = [];
+  let omitted = 0;
+  let duplicates = 0;
+  for (const { name, text } of files) {
+    if (seen.has(text)) {
+      duplicates++;
+      continue;
+    }
+    seen.add(text);
+    try {
+      const bundle = parseBundle(text);
+      if (bundle.backup) {
+        const key = JSON.stringify([bundle.backup.id, bundle.backup.total, bundle.backup.part]);
+        if (parts.has(key)) throw new Error(`A different file in this selection is also part ${bundle.backup.part} of this backup.`);
+        parts.add(key);
+        backups.push(bundle.backup);
+      }
+      omitted = Math.max(omitted, bundle.omitted ?? 0);
+      list.push(...bundle.roadmaps);
+    } catch (e) {
+      throw new Error(`${name}: ${(e as Error).message}`);
+    }
+  }
+  return { list, backups, omitted, duplicates };
 }
 
 /** Parses an untrusted file. Throws an Error with a readable message. */
 export const parseImport = (raw: string): Roadmap[] => parseBundle(raw).roadmaps;
 
-export function parseBundle(raw: string): { roadmaps: Roadmap[]; backup?: Backup } {
+export function parseBundle(raw: string): Bundle {
   if (byteLength(raw) > LIMITS.fileBytes) throw new Error('File is larger than 10 MB.');
   let data: unknown;
   try {
@@ -96,7 +162,8 @@ export function parseBundle(raw: string): { roadmaps: Roadmap[]; backup?: Backup
     const issue = result.error.issues[0];
     throw new Error(`Invalid roadmap file at "${issue.path.join('.') || '(root)'}": ${issue.message}`);
   }
-  return { roadmaps: result.data.roadmaps.map(uniqueItemIds), backup: result.data.backup };
+  const { roadmaps, backup, omitted } = result.data;
+  return { roadmaps: roadmaps.map(uniqueItemIds), backup, omitted };
 }
 
 /** Item and resource ids from a file are never trusted to be unique. */

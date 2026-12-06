@@ -34,6 +34,21 @@ export function canStore(next: Roadmap, old?: Roadmap) {
   return size <= LIMITS.fileBytes || (!!old && size < restorableBytes(old));
 }
 
+/**
+ * Which entries of an import can be written, taking them in order: under Replace, an entry
+ * is compared with whatever an earlier entry with the same id will have stored by then.
+ */
+export function planImport(list: Roadmap[], onConflict: 'copy' | 'replace', previewed: (string | null)[]) {
+  const written = new Map<string, Roadmap>();
+  return list.map((r, i) => {
+    const row = previewed[i];
+    const old = onConflict === 'replace' ? (written.get(r.id) ?? (row ? (JSON.parse(row) as Roadmap) : undefined)) : undefined;
+    const fits = canStore(r, old);
+    if (fits) written.set(r.id, r);
+    return fits;
+  });
+}
+
 export async function saveRoadmap(r: Roadmap) {
   const next = roadmapSchema.parse(r);
   if (!canStore(next) && !canStore(next, await db.roadmaps.get(next.id))) {
