@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { newItem, newRoadmap, safeUrl, LIMITS, type Status } from '../src/domain/model';
-import { addNodeAfter, canMove, moveItem, addSubNode, progress } from '../src/domain/logic';
+import { newItem, newRoadmap, roadmapSchema, safeUrl, LIMITS, type Status } from '../src/domain/model';
+import { addNodeAfter, allTags, canMove, hasTags, moveItem, addSubNode, parseTags, progress } from '../src/domain/logic';
 import { exportJson, exportParts, checkSelection, mergeFiles, missingParts, parseBundle, rawJson, parseImport, resetProgress, restorableBytes } from '../src/domain/transfer';
 import { sampleRoadmap } from '../src/data/sample';
 import { LibraryChangedError, UNCOMPARABLE, canStore, db, deleteDamaged, planImport, editRoadmap, importRoadmaps, listRoadmaps, saveRoadmap, snapshotMatches } from '../src/data/db';
@@ -340,5 +340,54 @@ describe('moving items', () => {
     expect(canMove(r, id(r, 'b1'))).toEqual({ up: false, down: false });
     expect(canMove(r, id(r, 'a2'))).toEqual({ up: true, down: false });
     expect(canMove(r, 'gone')).toEqual({ up: false, down: false });
+  });
+});
+
+describe('tags and schema v2', () => {
+  it('migrates a v1 roadmap (no tags) to v2 with an empty tag list', () => {
+    const { schemaVersion: _v, tags: _t, ...v2 } = newRoadmap('old');
+    const parsed = roadmapSchema.parse({ ...v2, schemaVersion: 1 });
+    expect(parsed.schemaVersion).toBe(2);
+    expect(parsed.tags).toEqual([]);
+    // An old backup file: same bundle, but roadmaps without tags at version 1.
+    const file = JSON.parse(exportJson([newRoadmap('old file')]));
+    file.roadmaps = file.roadmaps.map(({ tags: _x, ...rest }: Record<string, unknown>) => ({ ...rest, schemaVersion: 1 }));
+    const [imported] = parseImport(JSON.stringify(file));
+    expect([imported.title, imported.schemaVersion, imported.tags]).toEqual(['old file', 2, []]);
+  });
+  it('rejects unknown versions, too many, too long, duplicate and control-character tags', () => {
+    const base = newRoadmap('t');
+    expect(roadmapSchema.safeParse({ ...base, schemaVersion: 3 }).success).toBe(false);
+    expect(roadmapSchema.safeParse({ ...base, tags: Array.from({ length: LIMITS.tags + 1 }, (_, i) => `t${i}`) }).success).toBe(false);
+    expect(roadmapSchema.safeParse({ ...base, tags: ['x'.repeat(LIMITS.tag + 1)] }).success).toBe(false);
+    expect(roadmapSchema.safeParse({ ...base, tags: ['Web', 'web'] }).success).toBe(false);
+    expect(roadmapSchema.safeParse({ ...base, tags: ['a\nb'] }).success).toBe(false);
+    expect(roadmapSchema.safeParse({ ...base, tags: ['  web  '] }).data?.tags).toEqual(['web']);
+  });
+  it('reads a row stored before tags existed', async () => {
+    await db.roadmaps.clear();
+    const { tags: _t, ...old } = newRoadmap('stored v1');
+    await db.roadmaps.put({ ...old, schemaVersion: 1 } as never);
+    const { valid, damaged } = await listRoadmaps();
+    expect([valid.length, damaged.length, valid[0].schemaVersion, valid[0].tags]).toEqual([1, 0, 2, []]);
+    await db.roadmaps.clear();
+  });
+  it('cleans typed tags and enforces the limits', () => {
+    expect(parseTags(' Web ,  front   end,web,, ')).toEqual(['Web', 'front end']);
+    expect(() => parseTags('x'.repeat(LIMITS.tag + 1))).toThrow(/at most/);
+    expect(() => parseTags(Array.from({ length: LIMITS.tags + 1 }, (_, i) => `t${i}`).join(','))).toThrow(/at most/);
+  });
+  it('lists tags once each and filters with AND, ignoring case', () => {
+    const a = { ...newRoadmap('a'), tags: ['Web', 'js'] };
+    const b = { ...newRoadmap('b'), tags: ['web'] };
+    expect(allTags([a, b])).toEqual(['js', 'Web']);
+    expect(hasTags(a, ['WEB', 'JS'])).toBe(true);
+    expect(hasTags(b, ['web', 'js'])).toBe(false);
+    expect(hasTags(b, [])).toBe(true);
+  });
+  it('exports v2 and round-trips tags', () => {
+    const r = { ...newRoadmap('rt'), tags: ['one', 'two'] };
+    expect(parseImport(exportJson([r]))[0].tags).toEqual(['one', 'two']);
+    expect(JSON.parse(exportJson([r])).roadmaps[0].schemaVersion).toBe(2);
   });
 });

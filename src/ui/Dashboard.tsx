@@ -2,9 +2,10 @@ import type { IndexableType } from 'dexie';
 import { useRef, useState, type FormEvent } from 'react';
 import { LibraryChangedError, UNCOMPARABLE, db, deleteDamaged, importRoadmaps, planImport, saveRoadmap, snapshotMatches, wipeAll } from '../data/db';
 import { sampleRoadmap } from '../data/sample';
+import { allTags, hasTags } from '../domain/logic';
 import { LIMITS, newRoadmap, type Roadmap } from '../domain/model';
 import { checkSelection, mergeFiles, missingParts, resetProgress } from '../domain/transfer';
-import { Dialog, Progress, download, report, slug } from './common';
+import { Dialog, Progress, Tags, download, report, slug } from './common';
 import { StorageInfo } from './StorageInfo';
 
 type Selection = ReturnType<typeof mergeFiles>;
@@ -19,7 +20,11 @@ export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: Index
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
   const needle = query.trim().toLocaleLowerCase();
-  const shown = valid.filter((r) => `${r.title}\n${r.description}`.toLocaleLowerCase().includes(needle));
+  const [picked, setPicked] = useState<string[]>([]);
+  const tagList = allTags(valid);
+  // A tag that no roadmap uses any more can't stay selected.
+  const active = picked.filter((p) => tagList.some((t) => t.toLocaleLowerCase() === p.toLocaleLowerCase()));
+  const shown = valid.filter((r) => hasTags(r, active) && `${r.title}\n${r.description}\n${r.tags.join(' ')}`.toLocaleLowerCase().includes(needle));
 
   async function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -96,6 +101,15 @@ export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: Index
           </div>
           <hr />
           <input type="search" placeholder="Search roadmaps" aria-label="Search roadmaps" value={query} onChange={(e) => setQuery(e.target.value)} />
+          {tagList.length > 0 && (
+            <div className="tagfilter" role="group" aria-label="Filter by tag">
+              {tagList.map((t) => {
+                const on = active.some((p) => p.toLocaleLowerCase() === t.toLocaleLowerCase());
+                return <button key={t} aria-pressed={on} onClick={() => setPicked(on ? active.filter((p) => p.toLocaleLowerCase() !== t.toLocaleLowerCase()) : [...active, t])}>{t}</button>;
+              })}
+              {active.length > 0 && <button className="clear" onClick={() => setPicked([])}>Clear</button>}
+            </div>
+          )}
           <hr />
           <StorageInfo onWipe={() => confirm('Erase ALL roadmaps from this browser? This cannot be undone.') && wipeAll().catch(report)} />
         </aside>
@@ -112,12 +126,13 @@ export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: Index
               <li key={r.id} className="card roadmap-card">
                 <h2><a href={`#/r/${encodeURIComponent(r.id)}`}>{r.title}</a></h2>
                 <p className="description">{r.description}</p>
+                <Tags tags={r.tags} />
                 <Progress roadmap={r} />
               </li>
             ))}
           </ul>
           {!valid.length && <p>No roadmaps yet. Create one, import a file, or add the sample.</p>}
-          {valid.length > 0 && !shown.length && <p role="status">No roadmaps match “{query.trim()}”.</p>}
+          {valid.length > 0 && !shown.length && <p role="status">No roadmaps match{query.trim() ? ` “${query.trim()}”` : ''}{active.length ? ` with ${active.length > 1 ? 'all of those tags' : 'that tag'}` : ''}.</p>}
         </section>
 
         {pending && (

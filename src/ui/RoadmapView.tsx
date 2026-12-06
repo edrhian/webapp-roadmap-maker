@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
 import { deleteRoadmap, editRoadmap } from '../data/db';
-import { addNodeAfter, addSubNode, canMove, findItem, moveItem, updateItem } from '../domain/logic';
+import { addNodeAfter, addSubNode, canMove, findItem, moveItem, parseTags, updateItem } from '../domain/logic';
 import { LIMITS, newItem, type Item, type Roadmap, type Status } from '../domain/model';
 import { Progress, download, report, slug } from './common';
 import { ItemPanel } from './ItemPanel';
+import { Tags } from './common';
 import { NodeCard, type AddKind } from './NodeCard';
 
 export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
@@ -54,13 +55,14 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
         <form className="card stack" onSubmit={(e) => {
           e.preventDefault();
           const f = new FormData(e.currentTarget);
-          void edit((r) => ({ ...r, title: String(f.get('title')), description: String(f.get('description')) }));
+          void edit((r) => ({ ...r, title: String(f.get('title')), description: String(f.get('description')), tags: parseTags(String(f.get('tags'))) }));
         }}>
           <input name="title" aria-label="Roadmap title" defaultValue={roadmap.title} required maxLength={LIMITS.title} />
           <textarea name="description" aria-label="Roadmap description" defaultValue={roadmap.description} maxLength={LIMITS.text} />
-          <button>Save title and description</button>
+          <input name="tags" aria-label="Tags (comma-separated)" placeholder="Tags, comma-separated (up to 10)" defaultValue={roadmap.tags.join(', ')} />
+          <button>Save title, description and tags</button>
         </form>
-      ) : (<><h1>{roadmap.title}</h1><p>{roadmap.description}</p></>)}
+      ) : (<><h1>{roadmap.title}</h1><p>{roadmap.description}</p><Tags tags={roadmap.tags} /></>)}
       <Progress roadmap={roadmap} />
 
       <ol className="path">
