@@ -96,7 +96,7 @@ export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEdit
         {editing && <>
           <button onClick={() => edit((r) => moveItem(r, item.id, -1))}>Move up</button>
           <button onClick={() => edit((r) => moveItem(r, item.id, 1))}>Move down</button>
-          <button className="danger" onClick={() => { if (confirm(`Delete "${item.title}"${item.children.length ? ' and its sub-nodes' : ''}?`)) { edit((r) => removeItem(r, item.id)); onClose(); } }}>Delete</button>
+          <button className="danger" disabled={busy} onClick={() => { if (confirm(`Delete "${item.title}"${item.children.length ? ' and its sub-nodes' : ''}?`)) { edit((r) => removeItem(r, item.id)); onClose(); } }}>Delete</button>
         </>}
       </div>
       {roadmapEditing && (
