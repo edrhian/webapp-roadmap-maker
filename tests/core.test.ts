@@ -397,6 +397,13 @@ describe('tags and schema v2', () => {
     expect(hasTags(b, ['web', 'js'])).toBe(false);
     expect(hasTags(b, [])).toBe(true);
   });
+  it('leaves an empty tag list out of files, so untagged roadmaps keep their old size', () => {
+    const r = newRoadmap('plain');
+    expect(exportJson([r])).not.toContain('"tags"');
+    expect(rawJson([r])).not.toContain('"tags"');
+    expect(parseImport(exportJson([r]))[0].tags).toEqual([]);
+    expect(exportJson([{ ...r, tags: ['x'] }])).toContain('"tags"');
+  });
   it('exports v2 and round-trips tags', () => {
     const r = { ...newRoadmap('rt'), tags: ['one', 'two'] };
     expect(parseImport(exportJson([r]))[0].tags).toEqual(['one', 'two']);

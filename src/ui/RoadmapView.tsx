@@ -17,7 +17,7 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
   const item = selected ? findItem(roadmap, selected) : undefined;
 
   const adding = useRef(false);
-  const tagsEdited = useRef(false);
+  const tagsEdited = useRef(0); // bumped on every tag keystroke; a save clears it only if nothing was typed since it began
   /** Adds next to `targetId`, then opens the new item in the side panel to be named. One add at a time. */
   async function add(kind: AddKind, targetId: string): Promise<boolean> {
     if (adding.current) return false;
@@ -57,12 +57,13 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
           e.preventDefault();
           const f = new FormData(e.currentTarget);
           // Tags are only written when the field was edited, so a title-only save can't undo tags changed in another tab.
-          const rawTags = tagsEdited.current ? String(f.get('tags')) : null;
-          void edit((r) => ({ ...r, title: String(f.get('title')), description: String(f.get('description')), ...(rawTags !== null ? { tags: parseTags(rawTags) } : {}) })).then((ok) => { if (ok) tagsEdited.current = false; });
+          const sawEdits = tagsEdited.current;
+          const rawTags = sawEdits ? String(f.get('tags')) : null;
+          void edit((r) => ({ ...r, title: String(f.get('title')), description: String(f.get('description')), ...(rawTags !== null ? { tags: parseTags(rawTags) } : {}) })).then((ok) => { if (ok && tagsEdited.current === sawEdits) tagsEdited.current = 0; });
         }}>
           <input name="title" aria-label="Roadmap title" defaultValue={roadmap.title} required maxLength={LIMITS.title} />
           <textarea name="description" aria-label="Roadmap description" defaultValue={roadmap.description} maxLength={LIMITS.text} />
-          <input name="tags" aria-label="Tags (comma-separated)" placeholder="Tags, comma-separated (up to 10)" onChange={() => { tagsEdited.current = true; }} defaultValue={roadmap.tags.join(', ')} />
+          <input name="tags" aria-label="Tags (comma-separated)" placeholder="Tags, comma-separated (up to 10)" onChange={() => { tagsEdited.current += 1; }} defaultValue={roadmap.tags.join(', ')} />
           <button>Save title, description and tags</button>
         </form>
       ) : (<><h1>{roadmap.title}</h1><p>{roadmap.description}</p><Tags tags={roadmap.tags} /></>)}
