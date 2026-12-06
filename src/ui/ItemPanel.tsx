@@ -4,7 +4,15 @@ import { findItem, moveItem, removeItem, updateItem } from '../domain/logic';
 import { LIMITS, newId, safeUrl, type Item, type Resource, type Roadmap, type Status } from '../domain/model';
 import { Dialog } from './common';
 
-type Props = { item: Item; edit: (fn: (r: Roadmap) => Roadmap) => Promise<boolean>; onClose: () => void };
+type Props = {
+  item: Item;
+  edit: (fn: (r: Roadmap) => Roadmap) => Promise<boolean>;
+  onClose: () => void;
+  kind: 'parent' | 'sub';
+  roadmapEditing: boolean; // status is locked while the roadmap structure is being edited
+  startEditing: boolean;
+  onAdd: (kind: 'node' | 'sub') => Promise<boolean>;
+};
 
 function ExternalLink({ href, children }: { href?: string; children?: React.ReactNode }) {
   const url = href && safeUrl(href);
@@ -13,19 +21,31 @@ function ExternalLink({ href, children }: { href?: string; children?: React.Reac
   return <><a href={url} target="_blank" rel="noopener noreferrer">{children}</a> <small className="host">({new URL(url).host})</small></>;
 }
 
-export function ItemPanel({ item, edit, onClose }: Props) {
-  const [editing, setEditing] = useState(false);
+export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEditing, onAdd }: Props) {
+  const [editing, setEditing] = useState(startEditing);
   const [error, setError] = useState('');
   const saving = useRef(false);
+  const selectedOnce = useRef(false); // select a new item's placeholder title on first focus only
   const unsaved = useRef(new Set<HTMLFormElement>());
   const touch = (e: FormEvent<HTMLFormElement>) => unsaved.current.add(e.currentTarget);
   const discardOk = () => ![...unsaved.current].some((f) => f.isConnected) || confirm('Discard unsaved changes?');
-  const close = () => { if (discardOk()) onClose(); };
+  // A pending save/add finishes first, so its completion can't act on a panel the user has since left.
+  const close = () => { if (!saving.current && discardOk()) onClose(); };
   const toggleEditing = () => {
     if (saving.current || (editing && !discardOk())) return;
     unsaved.current.clear(); setError(''); setEditing(!editing);
   };
   const [busy, setBusy] = useState(false); // forms are read-only meanwhile, so no draft can be lost
+
+  /** Locks the panel until the add settles; a failed add leaves everything as it was. */
+  async function addNext(kind: 'node' | 'sub') {
+    if (saving.current || !discardOk()) return;
+    saving.current = true;
+    setBusy(true);
+    await onAdd(kind);
+    saving.current = false;
+    setBusy(false);
+  }
   type Patch = Parameters<typeof updateItem>[2];
   /** `change` receives the item as currently stored, not as rendered in this tab. */
   const patch = (change: Patch | ((current: Item) => Patch)) =>
@@ -78,19 +98,26 @@ export function ItemPanel({ item, edit, onClose }: Props) {
         {editing && <>
           <button onClick={() => edit((r) => moveItem(r, item.id, -1))}>Move up</button>
           <button onClick={() => edit((r) => moveItem(r, item.id, 1))}>Move down</button>
-          <button className="danger" onClick={() => { if (confirm(`Delete "${item.title}"${item.children.length ? ' and its sub-nodes' : ''}?`)) { edit((r) => removeItem(r, item.id)); onClose(); } }}>Delete</button>
+          <button className="danger" disabled={busy} onClick={() => { if (confirm(`Delete "${item.title}"${item.children.length ? ' and its sub-nodes' : ''}?`)) { edit((r) => removeItem(r, item.id)); onClose(); } }}>Delete</button>
         </>}
       </div>
+      {roadmapEditing && (
+        <div className="toolbar">
+          {kind === 'parent' && <button className="add" disabled={busy} onClick={() => void addNext('node')}>+ Add node</button>}
+          <button className="add" disabled={busy} onClick={() => void addNext('sub')}>+ Add sub-node</button>
+        </div>
+      )}
       <fieldset className="status">
         <legend>Status</legend>
         {(['unstarted', 'done', 'skipped'] as Status[]).map((s) => (
-          <button key={s} className={s} aria-pressed={item.status === s} onClick={() => patch({ status: s })}>{s}</button>
+          <button key={s} className={s} aria-pressed={item.status === s} disabled={roadmapEditing} onClick={() => patch({ status: s })}>{s}</button>
         ))}
+        {roadmapEditing && <small>Status is locked while editing the roadmap.</small>}
       </fieldset>
 
       {editing ? (
         <form className="stack" onSubmit={save} onInput={touch}>
-          <input readOnly={busy} name="title" aria-label="Title" defaultValue={item.title} maxLength={LIMITS.title} />
+          <input readOnly={busy} name="title" data-autofocus={startEditing || undefined} onFocus={(e) => { if (startEditing && !selectedOnce.current) { selectedOnce.current = true; e.currentTarget.select(); } }} aria-label="Title" defaultValue={item.title} maxLength={LIMITS.title} />
           <textarea readOnly={busy} name="description" aria-label="Description (Markdown)" rows={8} defaultValue={item.description} maxLength={LIMITS.text} />
           <button className="primary" disabled={busy}>Save</button>
         </form>

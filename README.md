@@ -8,8 +8,9 @@ Requires Node.js `^22.12.0 || ^24.0.0 || >=26.0.0`.
 
 - **Progress** = done / (total − skipped), rounded down. Each node and sub-node counts once.
 - **New roadmap:** use "Create new roadmap" on the dashboard.
+- **Theme:** the button at the top right cycles System, Light and Dark (the choice is saved in this browser).
 - **Quick status:** hover a node and pick Done or Skip; pick it again to reset.
-- **Editing:** "Edit roadmap" adds nodes and sub-nodes. Open an item and choose "Edit" at the top
+- **Editing:** while "Edit roadmap" is on, hover a node for "+ Add node" / "+ Add sub-node" (also in its side panel); status is locked. The new item opens in the panel to be named. Open an item and choose "Edit" at the top
   of the panel to change, move or delete it, or to manage its resources.
 - **Backups:** "Export all" on the dashboard. A large library is split into several files (your
   browser may ask to allow multiple downloads). To restore, select all of them in "Import JSON",

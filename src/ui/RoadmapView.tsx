@@ -1,42 +1,37 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useRef, useState } from 'react';
 import { deleteRoadmap, editRoadmap } from '../data/db';
-import { findItem, updateItem } from '../domain/logic';
+import { addNodeAfter, addSubNode, findItem, updateItem } from '../domain/logic';
 import { LIMITS, newItem, type Item, type Roadmap, type Status } from '../domain/model';
 import { Progress, download, report, slug } from './common';
 import { ItemPanel } from './ItemPanel';
-import { NodeCard } from './NodeCard';
-
-export function AddForm({ label, onAdd }: { label: string; onAdd: (title: string) => Promise<boolean> }) {
-  const saving = useRef(false);
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const title = String(new FormData(form).get('title')).trim();
-    if (!title || saving.current) return;
-    saving.current = true;
-    const input = form.elements.namedItem('title') as HTMLInputElement;
-    // Don't clear a newer draft typed while this one was being saved.
-    if ((await onAdd(title)) && input.value.trim() === title) form.reset();
-    saving.current = false;
-  }
-  return (
-    <form className="row add" onSubmit={submit}>
-      <input name="title" placeholder={label} aria-label={label} maxLength={LIMITS.title} />
-      <button>Add</button>
-    </form>
-  );
-}
+import { NodeCard, type AddKind } from './NodeCard';
 
 export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [justAdded, setJustAdded] = useState<string | null>(null); // opens its panel ready for naming
   /** Resolves to whether the change was saved; failures are reported here. */
   const edit = (fn: (r: Roadmap) => Roadmap) =>
     editRoadmap(roadmap.id, fn).then(() => true, (e) => { report(e); return false; });
   const item = selected ? findItem(roadmap, selected) : undefined;
 
+  const adding = useRef(false);
+  /** Adds next to `targetId`, then opens the new item in the side panel to be named. One add at a time. */
+  async function add(kind: AddKind, targetId: string): Promise<boolean> {
+    if (adding.current) return false;
+    adding.current = true;
+    try {
+      const fresh = newItem(kind === 'node' ? 'New node' : 'New sub-node');
+      const saved = await edit((r) => (kind === 'node' ? addNodeAfter(r, targetId, fresh) : addSubNode(r, targetId, { ...fresh, children: [] })));
+      if (saved) { setJustAdded(fresh.id); setSelected(fresh.id); }
+      return saved;
+    } finally {
+      adding.current = false;
+    }
+  }
+
   const card = (i: Item, kind: 'parent' | 'sub') => (
-    <NodeCard item={i} kind={kind} onOpen={() => setSelected(i.id)}
+    <NodeCard item={i} kind={kind} editing={editing} onOpen={() => { if (!adding.current) setSelected(i.id); }} onAdd={(k) => void add(k, i.id)}
       onStatus={(status: Status) => void edit((r) => updateItem(r, i.id, { status }))} />
   );
 
@@ -78,22 +73,20 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
             <div className="branches">
               {n.children.length > 0 && <ul>{n.children.map((c) => <li key={c.id}>{card(c, 'sub')}</li>)}</ul>}
             </div>
-            {editing && n.children.length < LIMITS.children && (
-              <div className="add-sub">
-                <AddForm label={`Sub-node under ${n.title}`} onAdd={(t) => edit((r) => ({
-                  ...r, nodes: r.nodes.map((x) => (x.id === n.id ? { ...x, children: [...x.children, { ...newItem(t), children: [] }] } : x)),
-                }))} />
-              </div>
-            )}
           </li>
         ))}
       </ol>
-      {editing && roadmap.nodes.length < LIMITS.nodes && (
-        <AddForm label="New node on the path" onAdd={(t) => edit((r) => ({ ...r, nodes: [...r.nodes, newItem(t)] }))} />
+      {editing && !roadmap.nodes.length && (
+        <p><button className="primary" onClick={() => void add('node', '')}>+ Add node</button></p>
       )}
-      {!roadmap.nodes.length && !editing && <p>This roadmap is empty. Choose “Edit roadmap” to add nodes.</p>}
+      {!roadmap.nodes.length && !editing && <p>This roadmap is empty. Choose “Edit roadmap”, then “+ Add node”.</p>}
 
-      {item && <ItemPanel key={item.id} item={item} edit={edit} onClose={() => setSelected(null)} />}
+      {item && (
+        <ItemPanel key={item.id} item={item} edit={edit} onClose={() => setSelected(null)}
+          roadmapEditing={editing} startEditing={justAdded === item.id}
+          kind={roadmap.nodes.some((n) => n.id === item.id) ? 'parent' : 'sub'}
+          onAdd={(k) => add(k, item.id)} />
+      )}
     </>
   );
 }
