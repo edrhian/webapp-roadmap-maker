@@ -277,10 +277,12 @@ describe('adding nodes', () => {
   };
   const titles = (r: ReturnType<typeof road>) => r.nodes.map((n) => `${n.title}[${n.children.map((c) => c.title)}]`);
 
-  it('inserts a node after the target and at the end for an unknown id', () => {
+  it('inserts a node after the target, appends for an empty id and rejects a stale one', () => {
     const r = road();
     expect(addNodeAfter(r, r.nodes[0].id, newItem('n')).nodes.map((n) => n.title)).toEqual(['a', 'n', 'b']);
     expect(addNodeAfter(r, '', newItem('n')).nodes.map((n) => n.title)).toEqual(['a', 'b', 'n']);
+    expect(addNodeAfter({ ...r, nodes: [] }, '', newItem('n')).nodes).toHaveLength(1);
+    expect(() => addNodeAfter(r, 'deleted-elsewhere', newItem('n'))).toThrow(/no longer/);
   });
   it('appends a sub-node to a node and inserts a sibling after a sub-node', () => {
     const r = road();

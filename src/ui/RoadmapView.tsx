@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { deleteRoadmap, editRoadmap } from '../data/db';
 import { addNodeAfter, addSubNode, findItem, updateItem } from '../domain/logic';
 import { LIMITS, newItem, type Item, type Roadmap, type Status } from '../domain/model';
@@ -15,11 +15,19 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
     editRoadmap(roadmap.id, fn).then(() => true, (e) => { report(e); return false; });
   const item = selected ? findItem(roadmap, selected) : undefined;
 
-  /** Adds next to `targetId`, then opens the new item in the side panel to be named. */
-  async function add(kind: AddKind, targetId: string) {
-    const fresh = newItem(kind === 'node' ? 'New node' : 'New sub-node');
-    const saved = await edit((r) => (kind === 'node' ? addNodeAfter(r, targetId, fresh) : addSubNode(r, targetId, { ...fresh, children: [] })));
-    if (saved) { setJustAdded(fresh.id); setSelected(fresh.id); }
+  const adding = useRef(false);
+  /** Adds next to `targetId`, then opens the new item in the side panel to be named. One add at a time. */
+  async function add(kind: AddKind, targetId: string): Promise<boolean> {
+    if (adding.current) return false;
+    adding.current = true;
+    try {
+      const fresh = newItem(kind === 'node' ? 'New node' : 'New sub-node');
+      const saved = await edit((r) => (kind === 'node' ? addNodeAfter(r, targetId, fresh) : addSubNode(r, targetId, { ...fresh, children: [] })));
+      if (saved) { setJustAdded(fresh.id); setSelected(fresh.id); }
+      return saved;
+    } finally {
+      adding.current = false;
+    }
   }
 
   const card = (i: Item, kind: 'parent' | 'sub') => (
@@ -77,7 +85,7 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
         <ItemPanel key={item.id} item={item} edit={edit} onClose={() => setSelected(null)}
           roadmapEditing={editing} startEditing={justAdded === item.id}
           kind={roadmap.nodes.some((n) => n.id === item.id) ? 'parent' : 'sub'}
-          onAdd={(k) => void add(k, item.id)} />
+          onAdd={(k) => add(k, item.id)} />
       )}
     </>
   );

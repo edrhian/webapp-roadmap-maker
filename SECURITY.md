@@ -16,6 +16,9 @@
 | Browser eviction or "clear site data" | Optional persistent storage request, "Export all" backup |
 | Clickjacking | `frame-ancestors 'none'` and `X-Frame-Options` headers |
 
+Besides the roadmap database, the app stores one setting in localStorage: the theme
+(`theme` = `light` or `dark`; absent means follow the system). It holds no roadmap data.
+
 ## What is NOT protected
 
 - **No encryption at rest.** Anyone with access to your OS account or browser profile can read the data.

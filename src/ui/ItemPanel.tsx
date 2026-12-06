@@ -11,7 +11,7 @@ type Props = {
   kind: 'parent' | 'sub';
   roadmapEditing: boolean; // status is locked while the roadmap structure is being edited
   startEditing: boolean;
-  onAdd: (kind: 'node' | 'sub') => void;
+  onAdd: (kind: 'node' | 'sub') => Promise<boolean>;
 };
 
 function ExternalLink({ href, children }: { href?: string; children?: React.ReactNode }) {
@@ -34,6 +34,16 @@ export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEdit
     unsaved.current.clear(); setError(''); setEditing(!editing);
   };
   const [busy, setBusy] = useState(false); // forms are read-only meanwhile, so no draft can be lost
+
+  /** Locks the panel until the add settles; a failed add leaves everything as it was. */
+  async function addNext(kind: 'node' | 'sub') {
+    if (saving.current || !discardOk()) return;
+    saving.current = true;
+    setBusy(true);
+    await onAdd(kind);
+    saving.current = false;
+    setBusy(false);
+  }
   type Patch = Parameters<typeof updateItem>[2];
   /** `change` receives the item as currently stored, not as rendered in this tab. */
   const patch = (change: Patch | ((current: Item) => Patch)) =>
@@ -91,8 +101,8 @@ export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEdit
       </div>
       {roadmapEditing && (
         <div className="toolbar">
-          {kind === 'parent' && <button className="add" disabled={busy} onClick={() => discardOk() && onAdd('node')}>+ Add node</button>}
-          <button className="add" disabled={busy} onClick={() => discardOk() && onAdd('sub')}>+ Add sub-node</button>
+          {kind === 'parent' && <button className="add" disabled={busy} onClick={() => void addNext('node')}>+ Add node</button>}
+          <button className="add" disabled={busy} onClick={() => void addNext('sub')}>+ Add sub-node</button>
         </div>
       )}
       <fieldset className="status">

@@ -51,12 +51,13 @@ export function moveItem(r: Roadmap, id: string, by: -1 | 1): Roadmap {
   return { ...r, nodes: nodes.map((n) => ({ ...n, children: swap(n.children, id, by) })) };
 }
 
-/** Inserts `node` on the path right after `afterId` (or at the end if it is not a path node). */
+/** Inserts `node` right after `afterId`. An empty `afterId` means "at the end"; a stale one is an error. */
 export function addNodeAfter(r: Roadmap, afterId: string, node: RoadmapNode): Roadmap {
   if (r.nodes.length >= LIMITS.nodes) throw new Error(`A roadmap can have at most ${LIMITS.nodes} nodes.`);
-  const i = r.nodes.findIndex((n) => n.id === afterId);
+  const i = afterId === '' ? r.nodes.length - 1 : r.nodes.findIndex((n) => n.id === afterId);
+  if (i < -1 || (afterId !== '' && i < 0)) throw new Error('This item no longer exists.');
   const nodes = [...r.nodes];
-  nodes.splice(i < 0 ? nodes.length : i + 1, 0, node);
+  nodes.splice(i + 1, 0, node);
   return { ...r, nodes };
 }
 

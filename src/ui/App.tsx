@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { listRoadmaps } from '../data/db';
 import { Dashboard } from './Dashboard';
 import { RoadmapView } from './RoadmapView';
+import { ThemeToggle } from './ThemeToggle';
 
 export function App() {
   const [hash, setHash] = useState(location.hash);
@@ -16,5 +17,5 @@ export function App() {
   if (!data) return <main>Loading…</main>;
   if (data.error) return <main role="alert">Browser storage is unavailable: {data.error}</main>;
   const open = data.valid.find((r) => `#/r/${encodeURIComponent(r.id)}` === hash);
-  return <main>{open ? <RoadmapView key={open.id} roadmap={open} /> : <Dashboard {...data} />}</main>;
+  return <main><ThemeToggle />{open ? <RoadmapView key={open.id} roadmap={open} /> : <Dashboard {...data} />}</main>;
 }
