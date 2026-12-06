@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { newItem, newRoadmap, safeUrl, LIMITS, type Status } from '../src/domain/model';
-import { progress } from '../src/domain/logic';
+import { addNodeAfter, addSubNode, progress } from '../src/domain/logic';
 import { exportJson, exportParts, checkSelection, mergeFiles, missingParts, parseBundle, rawJson, parseImport, resetProgress, restorableBytes } from '../src/domain/transfer';
 import { sampleRoadmap } from '../src/data/sample';
 import { LibraryChangedError, UNCOMPARABLE, canStore, db, deleteDamaged, planImport, editRoadmap, importRoadmaps, listRoadmaps, saveRoadmap, snapshotMatches } from '../src/data/db';
@@ -266,5 +266,35 @@ describe('fourth review regressions', () => {
     await expect(importRoadmaps([r], 'replace', [UNCOMPARABLE])).rejects.toThrow(LibraryChangedError);
     await importRoadmaps(list, 'copy', seen);
     expect(await db.roadmaps.count()).toBe(3);
+  });
+});
+
+describe('adding nodes', () => {
+  const road = () => {
+    const r = newRoadmap('r');
+    r.nodes = ['a', 'b'].map((t) => ({ ...newItem(t), children: ['x', 'y'].map((c) => ({ ...newItem(`${t}${c}`), children: [] })) }));
+    return r;
+  };
+  const titles = (r: ReturnType<typeof road>) => r.nodes.map((n) => `${n.title}[${n.children.map((c) => c.title)}]`);
+
+  it('inserts a node after the target and at the end for an unknown id', () => {
+    const r = road();
+    expect(addNodeAfter(r, r.nodes[0].id, newItem('n')).nodes.map((n) => n.title)).toEqual(['a', 'n', 'b']);
+    expect(addNodeAfter(r, '', newItem('n')).nodes.map((n) => n.title)).toEqual(['a', 'b', 'n']);
+  });
+  it('appends a sub-node to a node and inserts a sibling after a sub-node', () => {
+    const r = road();
+    const sub = { ...newItem('s'), children: [] };
+    expect(titles(addSubNode(r, r.nodes[0].id, sub))).toEqual(['a[ax,ay,s]', 'b[bx,by]']);
+    expect(titles(addSubNode(r, r.nodes[1].children[0].id, sub))).toEqual(['a[ax,ay]', 'b[bx,s,by]']);
+    expect(() => addSubNode(r, 'missing', sub)).toThrow(/no longer/);
+  });
+  it('enforces the limits', () => {
+    const r = road();
+    r.nodes = Array.from({ length: LIMITS.nodes }, () => newItem('n'));
+    expect(() => addNodeAfter(r, '', newItem('x'))).toThrow(/at most/);
+    const q = road();
+    q.nodes[0].children = Array.from({ length: LIMITS.children }, () => ({ ...newItem('c'), children: [] }));
+    expect(() => addSubNode(q, q.nodes[0].id, { ...newItem('s'), children: [] })).toThrow(/at most/);
   });
 });
