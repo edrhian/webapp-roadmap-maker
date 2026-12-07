@@ -474,7 +474,7 @@ describe('free layout', () => {
     expect(canvasHeight(resolve(r.nodes)!)).toBe(CH * 10); // never below the minimum
     // a group whose sub-nodes sit on its left side is pushed in from the left edge
     const one = all(road([1]), [[0, 10]]);
-    const l = setSubLayout(one, one.nodes[0].id, 'left', 1);
+    const l = setSubLayout(one, one.nodes[0].id, { side: 'left', cols: 1 });
     const sw = subWidth(l.nodes[0]);
     expect(resolve(l.nodes)!.parents[l.nodes[0].id].x).toBe(sw + 4);
   });
@@ -491,21 +491,21 @@ describe('free layout', () => {
     const m = resolve(moved.nodes)!;
     expect([m.subs[a.id].x - m.parents[r.nodes[0].id].x, m.subs[a.id].y - m.parents[r.nodes[0].id].y]).toEqual([-6, 8]);
     // choosing a preset re-arranges all of them
-    const preset = setSubLayout(dragged, r.nodes[0].id, 'bottom', 2);
+    const preset = setSubLayout(dragged, r.nodes[0].id, { side: 'bottom', cols: 2 });
     expect(preset.nodes[0].children.every((c) => c.dx === undefined && c.dy === undefined)).toBe(true);
     expect([preset.nodes[0].side, preset.nodes[0].cols]).toEqual(['bottom', 2]);
-    expect(() => setSubLayout(dragged, 'gone', 'left', 1)).toThrow(/no longer/);
+    expect(() => setSubLayout(dragged, 'gone', { side: 'left', cols: 1 })).toThrow(/no longer/);
   });
 
   it('arranges groups compactly, alternating direction, adding rows downwards', () => {
     const r = road([2, 2, 2, 2]);
-    const pos = arrange(r.nodes);
+    const pos = arrange(r.nodes)!;
     expect(Object.keys(pos)).toHaveLength(4);
     const res = resolve(all(r, r.nodes.map((n) => [pos[n.id].x, pos[n.id].y] as [number, number])).nodes)!;
     expect(res).not.toBeNull();
     expect(pos[r.nodes[1].id].x).toBeGreaterThan(pos[r.nodes[0].id].x); // first row runs left to right
     const many = road(Array.from({ length: 40 }, () => 3));
-    const big = arrange(many.nodes);
+    const big = arrange(many.nodes)!;
     expect(Math.max(...Object.values(big).map((p) => p.y))).toBeGreaterThan(CH); // too many for one screen: it grows
     expect(canvasHeight(resolve(all(many, many.nodes.map((n) => [big[n.id].x, big[n.id].y] as [number, number])).nodes)!)).toBeGreaterThan(CH * 10);
   });
@@ -543,7 +543,7 @@ describe('free layout', () => {
     const r = all(road([5, 0]), [[10, 20], [60, 20]]);
     const one = edges(r.nodes, resolve(r.nodes)!).filter((e) => e.kind === 'sub');
     expect(one).toHaveLength(5); // one column: nothing is in the way
-    const two = setSubLayout(r, r.nodes[0].id, 'right', 2);
+    const two = setSubLayout(r, r.nodes[0].id, { side: 'right', cols: 2 });
     const lines = edges(two.nodes, resolve(two.nodes)!).filter((e) => e.kind === 'sub');
     // 5 sub-nodes in 2 columns: the three in the first column connect, the two behind them do not
     expect(lines.map((e) => e.key).sort()).toEqual(two.nodes[0].children.filter((_, i) => i % 2 === 0).map((c) => `s${c.id}`).sort());
@@ -554,10 +554,25 @@ describe('free layout', () => {
   });
 
   it('spreads chain lines that share a side', () => {
-    const w = all(road([0, 0, 0]), [[10, 5], [50, 30], [10, 55]]);
+    const w = all(road([0, 0, 0]), [[10, 20], [50, 25], [10, 30]]);
     const lines = edges(w.nodes, resolve(w.nodes)!).filter((e) => e.kind === 'chain');
     const ends = lines.map((e) => e.d.split('L').at(-1));
     expect(new Set(ends).size).toBe(2);
+  });
+
+  it('fits columns to the canvas, ignores prototype keys, rounds placement, and refuses oversized arrangements', () => {
+    const r = all(road([6]), [[10, 10]]);
+    const wide = setSubLayout(r, r.nodes[0].id, { side: 'right', cols: 4 });
+    const res = resolve(wide.nodes)!;
+    for (const c of wide.nodes[0].children) expect(res.subs[c.id].x + res.subs[c.id].w).toBeLessThanOrEqual(CW);
+    const key = ['constructor', '__proto__', 'hasOwnProperty'];
+    const hostile = setLayout(r, { pos: Object.fromEntries(key.map((k) => [k, { x: 1, y: 1 }])), off: {} });
+    expect(hostile.nodes[0].x).toBe(10);
+    expect(resolve(hostile.nodes, { pos: Object.fromEntries(key.map((k) => [k, { x: 1, y: 1 }])), off: {} })!.parents[r.nodes[0].id].x).toBe(10);
+    const q = all(road([1, 1]), [[4, 4], [40, 4]]);
+    const placed = addNodeAfter(q, q.nodes[0].id, newItem('n'));
+    expect(Number.isInteger(placed.nodes[1].y)).toBe(true);
+    expect(arrange(road(Array.from({ length: 3000 }, () => 0)).nodes)).toBeNull();
   });
 
   it('places a node added in a free layout below the one it follows', () => {
@@ -572,7 +587,7 @@ describe('free layout', () => {
 
   it('resets everything, and validates layout fields in files', () => {
     const base = all(road([2]), [[10, 10]]);
-    const arr = setSubLayout(base, base.nodes[0].id, 'left', 2);
+    const arr = setSubLayout(base, base.nodes[0].id, { side: 'left', cols: 2 });
     const dragged = setLayout(arr, { pos: {}, off: { [arr.nodes[0].children[0].id]: { x: 3, y: 4 } } });
     const back = parseImport(exportJson([dragged]))[0];
     expect(back.nodes[0]).toMatchObject({ x: 10, y: 10, side: 'left', cols: 2 });

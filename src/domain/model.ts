@@ -16,7 +16,7 @@ export const LIMITS = {
   title: 200,
   tags: 10,
   tag: 30,
-  cells: 400, // free layout: positions are whole grid cells, 0..cells in each direction
+  cells: 2000, // free layout: positions are whole grid cells, 0..cells in each direction (20000px)
   offset: 100, // free layout: a sub-node's offset from its parent, in cells, -offset..offset
   cols: 4,
   text: 20_000,

@@ -1,4 +1,4 @@
-import { positioned, offsetsOf, relBounds, type Layout, type Side } from './layout';
+import { positioned, offsetsOf, own, relBounds, subWidth, type Layout, type Side } from './layout';
 import { LIMITS, type Item, type Roadmap, type RoadmapNode, type SubNode } from './model';
 
 export const allItems = (r: Roadmap): Item[] => r.nodes.flatMap((n) => [n, ...n.children]);
@@ -70,7 +70,7 @@ export function addNodeAfter(r: Roadmap, afterId: string, node: RoadmapNode): Ro
   // directly below the node it follows (the canvas clamp keeps it inside; the user can drag it).
   const before = i >= 0 ? r.nodes[i] : undefined;
   const placed = before && positioned(r.nodes)
-    ? { x: before.x!, y: Math.min(before.y! + relBounds(offsetsOf(before)).maxY + 4, LIMITS.cells) }
+    ? { x: before.x!, y: Math.min(Math.ceil(before.y! + relBounds(offsetsOf(before), subWidth(before)).maxY) + 4, LIMITS.cells) }
     : null;
   nodes.splice(i + 1, 0, placed ? { ...node, ...placed } : node);
   return { ...r, nodes };
@@ -119,12 +119,12 @@ export function setLayout(r: Roadmap, layout: Layout): Roadmap {
   return {
     ...r,
     nodes: r.nodes.map((n) => {
-      const p = layout.pos[n.id];
+      const p = own(layout.pos, n.id);
       return {
         ...n,
         ...(p ? { x: cell(p.x, 0, LIMITS.cells), y: cell(p.y, 0, LIMITS.cells) } : {}),
         children: n.children.map((c) => {
-          const o = layout.off[c.id];
+          const o = own(layout.off, c.id);
           return o ? { ...c, dx: cell(o.x, -LIMITS.offset, LIMITS.offset), dy: cell(o.y, -LIMITS.offset, LIMITS.offset) } : c;
         }),
       };
@@ -132,12 +132,20 @@ export function setLayout(r: Roadmap, layout: Layout): Roadmap {
   };
 }
 
-/** Chooses the side and column count of a node's sub-nodes and arranges all of them that way. */
-export function setSubLayout(r: Roadmap, id: string, side: Side, cols: number): Roadmap {
+/**
+ * Chooses the side and/or column count of a node's sub-nodes and arranges all of them that way. A setting that
+ * is not given is taken from the stored node, so two quick changes can't undo each other.
+ */
+export function setSubLayout(r: Roadmap, id: string, choice: { side?: Side; cols?: number }): Roadmap {
   if (!r.nodes.some((n) => n.id === id)) throw new Error('This item no longer exists.');
   return {
     ...r,
-    nodes: r.nodes.map((n) => (n.id !== id ? n : { ...n, side, cols, children: n.children.map(({ dx: _x, dy: _y, ...c }) => c) })),
+    nodes: r.nodes.map((n) => (n.id !== id ? n : {
+      ...n,
+      side: choice.side ?? n.side ?? 'right',
+      cols: choice.cols ?? n.cols ?? 1,
+      children: n.children.map(({ dx: _x, dy: _y, ...c }) => c),
+    })),
   };
 }
 

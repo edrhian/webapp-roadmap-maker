@@ -117,17 +117,17 @@ export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEdit
           <legend>Sub-node layout</legend>
           <label>Side{' '}
             <select disabled={busy} value={(item as RoadmapNode).side ?? 'right'}
-              onChange={(e) => { const side = e.target.value as Side; void edit((r) => setSubLayout(r, item.id, side, (item as RoadmapNode).cols ?? 1)); }}>
+              onChange={(e) => { const side = e.target.value as Side; void edit((r) => setSubLayout(r, item.id, { side })); }}>
               {SIDES.map((s) => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
             </select>
           </label>
           <label>Columns{' '}
             <select disabled={busy} value={(item as RoadmapNode).cols ?? 1}
-              onChange={(e) => { const cols = Number(e.target.value); void edit((r) => setSubLayout(r, item.id, (item as RoadmapNode).side ?? 'right', cols)); }}>
+              onChange={(e) => { const cols = Number(e.target.value); void edit((r) => setSubLayout(r, item.id, { cols })); }}>
               {Array.from({ length: LIMITS.cols }, (_, i) => i + 1).map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </label>
-          <button disabled={busy} onClick={() => void edit((r) => setSubLayout(r, item.id, (item as RoadmapNode).side ?? 'right', (item as RoadmapNode).cols ?? 1))}>Re-arrange sub-nodes</button>
+          <button disabled={busy} onClick={() => void edit((r) => setSubLayout(r, item.id, {}))}>Re-arrange sub-nodes</button>
           <small>Changing the side or columns re-arranges all of this node's sub-nodes; drag one to move it on its own.</small>
         </fieldset>
       )}

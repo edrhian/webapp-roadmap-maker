@@ -67,10 +67,10 @@ export function slotOffset(side: Side, cols: number, n: number, i: number, SW: n
 
 /** Offset of every sub-node from its parent: a dragged one keeps its own, the rest follow the preset. */
 export function offsetsOf(node: RoadmapNode, over: Record<string, Pos> = {}): Record<string, Pos> {
-  const side = node.side ?? 'right', cols = node.cols ?? 1, n = node.children.length, sw = subWidth(node);
+  const side = node.side ?? 'right', n = node.children.length, sw = subWidth(node), cols = fitCols(side, node.cols ?? 1, sw);
   return Object.fromEntries(node.children.map((c, i) => [
     c.id,
-    over[c.id] ?? (c.dx !== undefined && c.dy !== undefined ? { x: c.dx, y: c.dy } : slotOffset(side, cols, n, i, sw)),
+    own(over, c.id) ?? (c.dx !== undefined && c.dy !== undefined ? { x: c.dx, y: c.dy } : slotOffset(side, cols, n, i, sw)),
   ]));
 }
 
@@ -82,6 +82,17 @@ export function relBounds(offs: Record<string, Pos>, SW: number = SW_MAX) {
     maxX = Math.max(maxX, o.x + SW); maxY = Math.max(maxY, o.y + SH);
   }
   return { minX, minY, maxX, maxY };
+}
+
+/** Own-property lookup: ids come from files, so a key like "constructor" must never hit the prototype. */
+export const own = <T,>(o: Record<string, T> | null | undefined, k: string): T | undefined =>
+  o && Object.hasOwn(o, k) ? o[k] : undefined;
+const dict = <T,>() => Object.create(null) as Record<string, T>; // no prototype: any id is a plain key
+
+/** Columns that really fit: a preset never makes a group wider than the canvas. */
+function fitCols(side: Side, cols: number, sw: number): number {
+  const room = side === 'left' || side === 'right' ? CW - PW - GAP : CW;
+  return Math.max(1, Math.min(cols, Math.floor((room + CG) / (sw + CG))));
 }
 
 const between = (v: number, lo: number, hi: number) => Math.round(Math.max(lo, Math.min(hi < lo ? lo : hi, v)));
@@ -108,9 +119,9 @@ export type Resolved = {
 
 /** Final boxes for drawing, or null when the roadmap has no free layout. A draft overrides saved values. */
 export function resolve(nodes: RoadmapNode[], draft?: Layout | null): Resolved | null {
-  const out: Resolved = { parents: {}, subs: {}, pos: {}, off: {} };
+  const out: Resolved = { parents: dict(), subs: dict(), pos: dict(), off: dict() };
   for (const n of nodes) {
-    const raw = draft?.pos[n.id] ?? (n.x !== undefined && n.y !== undefined ? { x: n.x, y: n.y } : null);
+    const raw = own(draft?.pos, n.id) ?? (n.x !== undefined && n.y !== undefined ? { x: n.x, y: n.y } : null);
     if (!raw) return null;
     const offs = offsetsOf(n, draft?.off), sw = subWidth(n);
     const p = clampGroup(raw, offs, sw);
@@ -126,9 +137,10 @@ export function resolve(nodes: RoadmapNode[], draft?: Layout | null): Resolved |
 
 /**
  * First arrangement of a roadmap that has none: groups are packed row by row, alternating direction so that
- * consecutive nodes stay close. Rows are added downwards as needed (the canvas grows with them).
+ * consecutive nodes stay close. Rows are added downwards as needed (the canvas grows with them); null when
+ * the roadmap is too big to arrange within the supported coordinate range.
  */
-export function arrange(nodes: RoadmapNode[]): Record<string, Pos> {
+export function arrange(nodes: RoadmapNode[]): Record<string, Pos> | null {
   const margin = 2, space = 4;
   const groups = nodes.map((n) => {
     const b = relBounds(offsetsOf(n), subWidth(n));
@@ -142,7 +154,7 @@ export function arrange(nodes: RoadmapNode[]): Record<string, Pos> {
     row.push({ g, at: used ? used + space : 0 });
     used = (used ? used + space : 0) + g.w;
   }
-  const pos: Record<string, Pos> = {};
+  const pos = dict<Pos>();
   let y = margin;
   rows.forEach((row, ri) => {
     const height = Math.max(...row.map((e) => e.g.h));
@@ -152,7 +164,8 @@ export function arrange(nodes: RoadmapNode[]): Record<string, Pos> {
     }
     y += height + space;
   });
-  return pos;
+  // Rows that would end beyond the supported coordinate range cannot be saved: no arrangement then.
+  return y - space + margin > LIMITS.cells ? null : pos;
 }
 
 // ---- Connectors ----
