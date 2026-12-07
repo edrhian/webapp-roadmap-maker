@@ -22,6 +22,8 @@ function useWide() {
   return wide;
 }
 
+class StaleDrag extends Error {}
+
 export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -58,18 +60,22 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
   const layout = wide ? resolve(roadmap.nodes, draft) : null;
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
-  const roadmapRef = useRef(roadmap);
-  roadmapRef.current = roadmap;
   const suppressClick = useRef(false);
   useEffect(() => setDraft(null), [roadmap]);
+  // The drag in progress, if any: leaving edit mode or the view cancels it, so it can't save afterwards.
+  const stopDrag = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopDrag.current?.(), [editing]);
 
   function grab(id: string, kind: 'parent' | 'sub', e: React.PointerEvent) {
     if (e.button !== 0 || (e.target as Element).closest('.quick')) return;
     const sx = e.pageX, sy = e.pageY; // page coordinates, so scrolling during a drag doesn't shift the card
     let active = false, dead = false, last: Layout | null = null;
     let from: { x: number; y: number } | null = null;
-    const startedAt = roadmapRef.current.updatedAt; // a change from elsewhere (another tab, Reset layout) ends this drag
+    const startedAt = roadmap.updatedAt; // a change from elsewhere (another tab, Reset layout) voids this drag
+    const pointer = e.pointerId; // only the pointer that started the drag moves or ends it
+    stopDrag.current?.();
     const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointer) return;
       const dx = Math.round((ev.pageX - sx) / GRID), dy = Math.round((ev.pageY - sy) / GRID);
       if (dead) return;
       if (!active) {
@@ -108,15 +114,21 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
       removeEventListener('pointermove', move);
       removeEventListener('pointerup', up);
       removeEventListener('pointercancel', cancel);
+      if (stopDrag.current === cancel) stopDrag.current = null;
       setTimeout(() => { suppressClick.current = false; }, 0); // swallow the click that follows a drag
       if (!active || !last) return;
       const final = last;
-      if (save && roadmapRef.current.updatedAt !== startedAt) setDraft(null); // superseded while dragging: drop it
-      else if (save) void edit((r) => setLayout(r, final)).then((ok) => { if (!ok) setDraft(null); });
-      else setDraft(null);
+      if (!save) { setDraft(null); return; }
+      // Checked inside the transaction: if the stored roadmap changed since the drag began, nothing is written.
+      editRoadmap(roadmap.id, (r) => {
+        if (r.updatedAt !== startedAt) throw new StaleDrag();
+        return setLayout(r, final);
+      }).then(() => true, (err) => { if (!(err instanceof StaleDrag)) report(err); return false; })
+        .then((ok) => { if (!ok) setDraft(null); });
     };
-    const up = () => end(true);
-    const cancel = () => end(false);
+    const up = (ev: PointerEvent) => { if (ev.pointerId === pointer) end(true); };
+    const cancel = (ev?: PointerEvent) => { if (!ev || ev.pointerId === pointer) end(false); };
+    stopDrag.current = cancel;
     addEventListener('pointermove', move);
     addEventListener('pointerup', up);
     addEventListener('pointercancel', cancel);
