@@ -64,16 +64,15 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
   useEffect(() => setDraft(null), [roadmap]);
   // The drag in progress, if any: leaving edit mode or the view cancels it, so it can't save afterwards.
   const stopDrag = useRef<(() => void) | null>(null);
-  useEffect(() => () => stopDrag.current?.(), [editing]);
+  useEffect(() => () => stopDrag.current?.(), [editing, wide]); // also when the screen gets too narrow for the free layout
 
   function grab(id: string, kind: 'parent' | 'sub', e: React.PointerEvent) {
-    if (e.button !== 0 || (e.target as Element).closest('.quick')) return;
+    if (e.button !== 0 || stopDrag.current || (e.target as Element).closest('.quick')) return; // one drag at a time
     const sx = e.pageX, sy = e.pageY; // page coordinates, so scrolling during a drag doesn't shift the card
     let active = false, dead = false, last: Layout | null = null;
     let from: { x: number; y: number } | null = null;
     const startedAt = roadmap.updatedAt; // a change from elsewhere (another tab, Reset layout) voids this drag
     const pointer = e.pointerId; // only the pointer that started the drag moves or ends it
-    stopDrag.current?.();
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pointer) return;
       const dx = Math.round((ev.pageX - sx) / GRID), dy = Math.round((ev.pageY - sy) / GRID);
