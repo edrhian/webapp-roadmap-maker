@@ -1,11 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 import { deleteRoadmap, editRoadmap } from '../data/db';
-import { addNodeAfter, addSubNode, canMove, findItem, moveItem, parseTags, updateItem } from '../domain/logic';
+import { addNodeAfter, addSubNode, canMove, findItem, moveItem, parseTags, resetLayout, setLayout, updateItem } from '../domain/logic';
+import { CW, GRID, SH, arrange, clampGroup, offsetsOf, positioned, resolve, subWidth, type Layout } from '../domain/layout';
 import { LIMITS, newItem, type Item, type Roadmap, type Status } from '../domain/model';
 import { Progress, download, report, slug } from './common';
 import { ItemPanel } from './ItemPanel';
 import { Tags } from './common';
+import { FreeCanvas } from './FreeCanvas';
 import { NodeCard, type AddKind } from './NodeCard';
+
+/** The free layout needs the full canvas width (page column 848px + margins); smaller screens get the automatic layout. */
+function useWide() {
+  const query = '(min-width: 880px)';
+  const [wide, setWide] = useState(() => matchMedia(query).matches);
+  useEffect(() => {
+    const m = matchMedia(query);
+    const on = () => setWide(m.matches);
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
+  return wide;
+}
 
 export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
   const [selected, setSelected] = useState<string | null>(null);
@@ -37,8 +52,71 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
     }
   }
 
+  // ---- Layout: automatic by default; once a card is dragged, every node gets a grid position ----
+  const wide = useWide();
+  const [draft, setDraft] = useState<Layout | null>(null); // while dragging, until the save shows up
+  const layout = wide ? resolve(roadmap.nodes, draft) : null;
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+  const suppressClick = useRef(false);
+  useEffect(() => setDraft(null), [roadmap]);
+
+  function grab(id: string, kind: 'parent' | 'sub', e: React.PointerEvent) {
+    if (e.button !== 0 || (e.target as Element).closest('.quick')) return;
+    const sx = e.pageX, sy = e.pageY; // page coordinates, so scrolling during a drag doesn't shift the card
+    let active = false, last: Layout | null = null;
+    let from: { x: number; y: number } | null = null;
+    const move = (ev: PointerEvent) => {
+      const dx = Math.round((ev.pageX - sx) / GRID), dy = Math.round((ev.pageY - sy) / GRID);
+      if (!active) {
+        if (Math.hypot(ev.pageX - sx, ev.pageY - sy) < 5) return; // a click, not a drag
+        active = true;
+        suppressClick.current = true;
+        const cur = layoutRef.current;
+        if (cur) from = kind === 'parent' ? cur.pos[id] : cur.off[id];
+        else {
+          // First drag: arrange all groups compactly inside the canvas, then move this one.
+          firstPos = arrange(roadmap.nodes);
+          from = firstPos[id];
+        }
+      }
+      if (!from) return;
+      if (kind === 'parent') {
+        const n = roadmap.nodes.find((x) => x.id === id)!;
+        const p = clampGroup({ x: from.x + dx, y: from.y + dy }, offsetsOf(n), subWidth(n));
+        last = { pos: { ...(firstPos ?? {}), [id]: p }, off: {} };
+      } else {
+        const owner = roadmap.nodes.find((x) => x.children.some((c) => c.id === id))!;
+        const at = layoutRef.current!.pos[owner.id];
+        const o = { // the sub-node stays inside the canvas sideways and below the top; downwards the canvas grows
+          x: Math.min(CW - subWidth(owner) - at.x, Math.max(-at.x, from.x + dx)),
+          y: Math.min(LIMITS.cells - SH - at.y, Math.max(-at.y, from.y + dy)),
+        };
+        last = { pos: {}, off: { [id]: o } };
+      }
+      setDraft(last);
+    };
+    let firstPos: Layout['pos'] | null = null;
+    const end = (save: boolean) => {
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', up);
+      removeEventListener('pointercancel', cancel);
+      setTimeout(() => { suppressClick.current = false; }, 0); // swallow the click that follows a drag
+      if (!active || !last) return;
+      const final = last;
+      if (save) void edit((r) => setLayout(r, final)).then((ok) => { if (!ok) setDraft(null); });
+      else setDraft(null);
+    };
+    const up = () => end(true);
+    const cancel = () => end(false);
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', cancel);
+  }
+
   const card = (i: Item, kind: 'parent' | 'sub') => (
-    <NodeCard item={i} kind={kind} editing={editing} onOpen={() => { if (!adding.current) setSelected(i.id); }} onAdd={(k) => void add(k, i.id)}
+    <NodeCard item={i} kind={kind} editing={editing} onGrab={editing && wide && (kind === 'parent' || layout) ? (e) => grab(i.id, kind, e) : undefined}
+      onOpen={() => { if (!adding.current && !suppressClick.current) setSelected(i.id); }} onAdd={(k) => void add(k, i.id)}
       move={canMove(roadmap, i.id)} onMove={(by) => void edit((r) => moveItem(r, i.id, by))}
       onStatus={(status: Status) => void edit((r) => updateItem(r, i.id, { status }))} />
   );
@@ -54,6 +132,7 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
       <div className="toolbar">
         <a className="button" href="#/">← All roadmaps</a>
         <button onClick={() => setEditing(!editing)} aria-pressed={editing}>{editing ? 'Finish editing' : 'Edit roadmap'}</button>
+        {editing && positioned(roadmap.nodes) && <button onClick={() => { void edit(resetLayout); }}>Reset layout</button>}
         <button onClick={() => download([roadmap], `${slug(roadmap.title)}.roadmap.json`)}>Export</button>
         <button className="danger end" onClick={remove}>Delete roadmap</button>
       </div>
@@ -74,9 +153,13 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
       ) : (<><h1>{roadmap.title}</h1><p>{roadmap.description}</p><Tags tags={roadmap.tags} /></>)}
       <Progress roadmap={roadmap} />
 
+      {editing && wide && roadmap.nodes.length > 0 && (
+        <p className="hint">Drag nodes and sub-nodes to place them on the grid; sub-nodes move with their parent. Choose a node to set its sub-node side and columns. “Reset layout” returns to the automatic layout. ↑ ↓ change the order.</p>
+      )}
+      {layout ? <FreeCanvas nodes={roadmap.nodes} layout={layout} editing={editing} card={card} /> : (
       <ol className="path">
         {roadmap.nodes.map((n) => (
-          <li key={n.id} className={n.children.length ? 'has-children' : ''}>
+          <li key={n.id} data-node-id={n.id} className={n.children.length ? 'has-children' : ''}>
             <div className="trunk">
               <span className="link" aria-hidden />
               {card(n, 'parent')}
@@ -88,6 +171,7 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
           </li>
         ))}
       </ol>
+      )}
       {editing && !roadmap.nodes.length && (
         <p><button className="primary" onClick={() => void add('node', '')}>+ Add node</button></p>
       )}
@@ -97,7 +181,7 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
         <ItemPanel key={item.id} item={item} edit={edit} onClose={() => setSelected(null)}
           roadmapEditing={editing} startEditing={justAdded === item.id}
           kind={roadmap.nodes.some((n) => n.id === item.id) ? 'parent' : 'sub'}
-          onAdd={(k) => add(k, item.id)} move={canMove(roadmap, item.id)} />
+          onAdd={(k) => add(k, item.id)} move={canMove(roadmap, item.id)} freeLayout={layout !== null} />
       )}
     </>
   );

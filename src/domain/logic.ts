@@ -1,3 +1,4 @@
+import { positioned, offsetsOf, relBounds, type Layout, type Side } from './layout';
 import { LIMITS, type Item, type Roadmap, type RoadmapNode, type SubNode } from './model';
 
 export const allItems = (r: Roadmap): Item[] => r.nodes.flatMap((n) => [n, ...n.children]);
@@ -65,7 +66,13 @@ export function addNodeAfter(r: Roadmap, afterId: string, node: RoadmapNode): Ro
   const i = afterId === '' ? r.nodes.length - 1 : r.nodes.findIndex((n) => n.id === afterId);
   if (i < -1 || (afterId !== '' && i < 0)) throw new Error('This item no longer exists.');
   const nodes = [...r.nodes];
-  nodes.splice(i + 1, 0, node);
+  // In a free layout the new node must be placed too, or the layout would fall back to automatic:
+  // directly below the node it follows (the canvas clamp keeps it inside; the user can drag it).
+  const before = i >= 0 ? r.nodes[i] : undefined;
+  const placed = before && positioned(r.nodes)
+    ? { x: before.x!, y: Math.min(before.y! + relBounds(offsetsOf(before)).maxY + 4, LIMITS.cells) }
+    : null;
+  nodes.splice(i + 1, 0, placed ? { ...node, ...placed } : node);
   return { ...r, nodes };
 }
 
@@ -105,3 +112,39 @@ export function allTags(roadmaps: Roadmap[]): string[] {
 
 /** True when the roadmap has every one of `wanted` (case-insensitive). */
 export const hasTags = (r: Roadmap, wanted: string[]) => wanted.every((w) => r.tags.some((t) => t.toLowerCase() === w.toLowerCase()));
+
+/** Saves a drag: parent positions and sub-node offsets, for the ids that still exist (stale ids are ignored). */
+export function setLayout(r: Roadmap, layout: Layout): Roadmap {
+  const cell = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(v)));
+  return {
+    ...r,
+    nodes: r.nodes.map((n) => {
+      const p = layout.pos[n.id];
+      return {
+        ...n,
+        ...(p ? { x: cell(p.x, 0, LIMITS.cells), y: cell(p.y, 0, LIMITS.cells) } : {}),
+        children: n.children.map((c) => {
+          const o = layout.off[c.id];
+          return o ? { ...c, dx: cell(o.x, -LIMITS.offset, LIMITS.offset), dy: cell(o.y, -LIMITS.offset, LIMITS.offset) } : c;
+        }),
+      };
+    }),
+  };
+}
+
+/** Chooses the side and column count of a node's sub-nodes and arranges all of them that way. */
+export function setSubLayout(r: Roadmap, id: string, side: Side, cols: number): Roadmap {
+  if (!r.nodes.some((n) => n.id === id)) throw new Error('This item no longer exists.');
+  return {
+    ...r,
+    nodes: r.nodes.map((n) => (n.id !== id ? n : { ...n, side, cols, children: n.children.map(({ dx: _x, dy: _y, ...c }) => c) })),
+  };
+}
+
+/** Back to the automatic layout: drops every position, side, column count and sub-node offset. */
+export function resetLayout(r: Roadmap): Roadmap {
+  return {
+    ...r,
+    nodes: r.nodes.map(({ x: _x, y: _y, side: _s, cols: _c, ...n }) => ({ ...n, children: n.children.map(({ dx: _dx, dy: _dy, ...c }) => c) })),
+  };
+}

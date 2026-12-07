@@ -16,6 +16,9 @@ export const LIMITS = {
   title: 200,
   tags: 10,
   tag: 30,
+  cells: 400, // free layout: positions are whole grid cells, 0..cells in each direction
+  offset: 100, // free layout: a sub-node's offset from its parent, in cells, -offset..offset
+  cols: 4,
   text: 20_000,
   url: 2048,
 } as const;
@@ -61,8 +64,20 @@ const item = {
 };
 
 // z.object drops unknown keys, so nothing unexpected reaches the database.
-const subNode = z.object({ ...item, children: z.array(z.never()).max(0).default([]) });
-const node = z.object({ ...item, children: z.array(subNode).max(LIMITS.children).default([]) });
+// Free layout (all optional, in grid cells). A node's x/y is its card's top-left corner; `side` and `cols`
+// choose where and in how many columns its sub-nodes sit; a sub-node's dx/dy (from its parent's corner) is
+// only present once it was dragged away from that arrangement.
+const cell = z.number().int().min(0).max(LIMITS.cells);
+const offset = z.number().int().min(-LIMITS.offset).max(LIMITS.offset);
+const subNode = z.object({ ...item, dx: offset.optional(), dy: offset.optional(), children: z.array(z.never()).max(0).default([]) });
+const node = z.object({
+  ...item,
+  x: cell.optional(),
+  y: cell.optional(),
+  side: z.enum(['right', 'left', 'top', 'bottom']).optional(),
+  cols: z.number().int().min(1).max(LIMITS.cols).optional(),
+  children: z.array(subNode).max(LIMITS.children).default([]),
+});
 
 // A v1 payload predates tags, so a `tags` key in one is an unknown field and is ignored, as before.
 const dropV1Tags = (v: unknown) =>

@@ -1,7 +1,8 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { newItem, newRoadmap, roadmapSchema, safeUrl, LIMITS, type Status } from '../src/domain/model';
-import { addNodeAfter, allTags, canMove, hasTags, moveItem, addSubNode, parseTags, progress } from '../src/domain/logic';
+import { CG, CH, CW, GAP, PW, PH, RG, SH, SW_MAX as SW, SW_MIN, arrange, canvasHeight, edges, positioned, resolve, slotOffset, subWidth } from '../src/domain/layout';
+import { addNodeAfter, allTags, resetLayout, setLayout, setSubLayout, canMove, hasTags, moveItem, addSubNode, parseTags, progress } from '../src/domain/logic';
 import { exportJson, exportParts, checkSelection, mergeFiles, missingParts, parseBundle, rawJson, parseImport, resetProgress, restorableBytes } from '../src/domain/transfer';
 import { sampleRoadmap } from '../src/data/sample';
 import { LibraryChangedError, UNCOMPARABLE, canStore, db, deleteDamaged, planImport, editRoadmap, importRoadmaps, listRoadmaps, saveRoadmap, snapshotMatches } from '../src/data/db';
@@ -422,5 +423,164 @@ describe('tags and schema v2', () => {
     const r = { ...newRoadmap('rt'), tags: ['one', 'two'] };
     expect(parseImport(exportJson([r]))[0].tags).toEqual(['one', 'two']);
     expect(JSON.parse(exportJson([r])).roadmaps[0].schemaVersion).toBe(2);
+  });
+});
+
+describe('free layout', () => {
+  const sub = (t: string) => ({ ...newItem(t), children: [] });
+  const road = (counts = [2, 1]) => ({ ...newRoadmap('r'), nodes: counts.map((n, i) => ({ ...newItem(`n${i}`), children: Array.from({ length: n }, (_, j) => sub(`n${i}.${j}`)) })) });
+  const placed = (r: ReturnType<typeof road>, at: Record<string, [number, number]>) =>
+    setLayout(r, { pos: Object.fromEntries(Object.entries(at).map(([k, [x, y]]) => [k, { x, y }])), off: {} });
+  const all = (r: ReturnType<typeof road>, xy: [number, number][]) => placed(r, Object.fromEntries(r.nodes.map((n, i) => [n.id, xy[i]])));
+
+  it('uses the free layout only when every node has a position', () => {
+    const r = road();
+    expect(positioned(r.nodes)).toBe(false);
+    expect(positioned(placed(r, { [r.nodes[0].id]: [1, 2] }).nodes)).toBe(false);
+    expect(resolve(placed(r, { [r.nodes[0].id]: [1, 2] }).nodes)).toBeNull();
+    expect(positioned(all(r, [[2, 2], [40, 2]]).nodes)).toBe(true);
+  });
+
+  it('arranges sub-nodes in a preset: side, columns, centring', () => {
+    const block2 = 2 * SH + RG; // two rows
+    expect(slotOffset('right', 1, 2, 0)).toEqual({ x: PW + GAP, y: (PH - block2) / 2 });
+    expect(slotOffset('right', 1, 2, 1).y - slotOffset('right', 1, 2, 0).y).toBe(SH + RG);
+    expect(slotOffset('right', 1, 1, 0).y).toBe((PH - SH) / 2); // a single sub-node is centred on the parent
+    expect(slotOffset('left', 1, 1, 0).x).toBe(-GAP - SW);
+    const blockW = 2 * SW + CG;
+    expect(slotOffset('bottom', 2, 4, 3)).toEqual({ x: (PW - blockW) / 2 + SW + CG, y: PH + GAP + SH + RG });
+    expect(slotOffset('top', 1, 3, 1).y).toBe(-GAP - SH - (SH + RG));
+    // 5 sub-nodes in 3 columns: the second row is partly filled and starts at the first column
+    expect(slotOffset('right', 3, 5, 3).x).toBe(slotOffset('right', 3, 5, 0).x);
+    // the gap between neighbouring sub-nodes is one grid cell
+    expect(slotOffset('right', 2, 4, 1).x - slotOffset('right', 2, 4, 0).x - SW).toBe(1);
+    expect(slotOffset('right', 1, 2, 1).y - slotOffset('right', 1, 2, 0).y - SH).toBe(1);
+    for (const side of ['right', 'left', 'top', 'bottom'] as const)
+      for (const n of [1, 2, 3, 5]) for (let i = 0; i < n; i++) {
+        const o = slotOffset(side, 2, n, i);
+        expect(Number.isInteger(o.x * 2) && Number.isInteger(o.y * 2)).toBe(true); // whole or half cells
+      }
+  });
+
+  it('keeps groups inside the canvas sideways and below the top, and lets it grow downwards', () => {
+    const r = all(road(), [[0, 0], [0, 0]]);
+    const far = setLayout(r, { pos: { [r.nodes[0].id]: { x: 1000, y: 1000 } }, off: {} });
+    const res = resolve(far.nodes)!;
+    const b = res.parents[far.nodes[0].id], s = res.subs[far.nodes[0].children[0].id];
+    expect(Math.max(b.x + b.w, s.x + s.w)).toBeLessThanOrEqual(CW); // never wider than the canvas
+    expect(b.y).toBeGreaterThan(CH); // not pulled back up: the canvas grows instead
+    expect(canvasHeight(res)).toBeGreaterThan(b.y * 10);
+    expect(PH).toBeGreaterThan(SH); // parent cards stay taller than sub-nodes
+    expect(canvasHeight(resolve(r.nodes)!)).toBe(CH * 10); // never below the minimum
+    // a group whose sub-nodes sit on its left side is pushed in from the left edge
+    const one = all(road([1]), [[0, 10]]);
+    const l = setSubLayout(one, one.nodes[0].id, 'left', 1);
+    const sw = subWidth(l.nodes[0]);
+    expect(resolve(l.nodes)!.parents[l.nodes[0].id].x).toBe(sw + 4);
+  });
+
+  it('a dragged sub-node keeps its own offset; the preset moves the rest', () => {
+    const r = all(road([2]), [[10, 10]]);
+    const [a, b] = r.nodes[0].children;
+    const dragged = setLayout(r, { pos: {}, off: { [a.id]: { x: -6, y: 8 } } });
+    const res = resolve(dragged.nodes)!;
+    expect([res.off[a.id].x, res.off[a.id].y]).toEqual([-6, 8]);
+    expect(res.off[b.id]).toEqual(slotOffset('right', 1, 2, 1));
+    // moving the parent moves everything: offsets are relative
+    const moved = setLayout(dragged, { pos: { [r.nodes[0].id]: { x: 20, y: 20 } }, off: {} });
+    const m = resolve(moved.nodes)!;
+    expect([m.subs[a.id].x - m.parents[r.nodes[0].id].x, m.subs[a.id].y - m.parents[r.nodes[0].id].y]).toEqual([-6, 8]);
+    // choosing a preset re-arranges all of them
+    const preset = setSubLayout(dragged, r.nodes[0].id, 'bottom', 2);
+    expect(preset.nodes[0].children.every((c) => c.dx === undefined && c.dy === undefined)).toBe(true);
+    expect([preset.nodes[0].side, preset.nodes[0].cols]).toEqual(['bottom', 2]);
+    expect(() => setSubLayout(dragged, 'gone', 'left', 1)).toThrow(/no longer/);
+  });
+
+  it('arranges groups compactly, alternating direction, adding rows downwards', () => {
+    const r = road([2, 2, 2, 2]);
+    const pos = arrange(r.nodes);
+    expect(Object.keys(pos)).toHaveLength(4);
+    const res = resolve(all(r, r.nodes.map((n) => [pos[n.id].x, pos[n.id].y] as [number, number])).nodes)!;
+    expect(res).not.toBeNull();
+    expect(pos[r.nodes[1].id].x).toBeGreaterThan(pos[r.nodes[0].id].x); // first row runs left to right
+    const many = road(Array.from({ length: 40 }, () => 3));
+    const big = arrange(many.nodes);
+    expect(Math.max(...Object.values(big).map((p) => p.y))).toBeGreaterThan(CH); // too many for one screen: it grows
+    expect(canvasHeight(resolve(all(many, many.nodes.map((n) => [big[n.id].x, big[n.id].y] as [number, number])).nodes)!)).toBeGreaterThan(CH * 10);
+  });
+
+  it('sizes sub-nodes to their titles, shared by one parent, within limits', () => {
+    const named = (titles: string[]) => ({ ...newItem('p'), children: titles.map((t) => ({ ...newItem(t), children: [] })) });
+    expect(subWidth(named(['a']))).toBe(SW_MIN);
+    expect(subWidth(named(['HTML']))).toBe(SW_MIN);
+    expect(subWidth(named(['x'.repeat(200)]))).toBe(SW);
+    expect(subWidth(named(['How does the internet work?']))).toBeLessThan(SW); // a normal question title is not cut
+    expect(subWidth(named(['How does the internet work?'])) * 10).toBeGreaterThan(27 * 8.5);
+    const w = subWidth(named(['a', 'A medium length title']));
+    expect(w).toBeGreaterThan(SW_MIN);
+    expect(w).toBeLessThanOrEqual(SW);
+    expect(w % 2).toBe(0);
+    expect(subWidth(named(['a', 'A medium length title']))).toBe(w); // same for every sub-node of the parent
+    expect(subWidth(named([]))).toBe(SW);
+  });
+
+  it('chooses connector sides from the relative positions', () => {
+    const r = all(road([0, 0, 0]), [[10, 5], [10, 30], [50, 30]]);
+    const res = resolve(r.nodes)!;
+    const [stacked, side] = edges(r.nodes, res).filter((e) => e.kind === 'chain');
+    // n0 -> n1: n1 is below, so the line leaves n0's bottom edge and enters n1's top edge
+    expect(stacked.d.startsWith(`M${(10 + PW / 2) * 10} ${(5 + PH) * 10}L`)).toBe(true);
+    expect(stacked.d.endsWith(`L${(10 + PW / 2) * 10} ${30 * 10}`)).toBe(true);
+    // n1 -> n2: n2 is to the right at the same height: straight, right edge to left edge
+    expect(side.d).toBe(`M${(10 + PW) * 10} ${(30 + PH / 2) * 10}L${50 * 10} ${(30 + PH / 2) * 10}`);
+    const up = all(road([0, 0]), [[10, 40], [10, 5]]);
+    const [rev] = edges(up.nodes, resolve(up.nodes)!);
+    expect(rev.d.startsWith(`M${(10 + PW / 2) * 10} ${40 * 10}L`)).toBe(true); // leaves the top edge when the next node is above
+  });
+
+  it('draws a line to each sub-node that can reach its parent without crossing a sibling', () => {
+    const r = all(road([5, 0]), [[10, 20], [60, 20]]);
+    const one = edges(r.nodes, resolve(r.nodes)!).filter((e) => e.kind === 'sub');
+    expect(one).toHaveLength(5); // one column: nothing is in the way
+    const two = setSubLayout(r, r.nodes[0].id, 'right', 2);
+    const lines = edges(two.nodes, resolve(two.nodes)!).filter((e) => e.kind === 'sub');
+    // 5 sub-nodes in 2 columns: the three in the first column connect, the two behind them do not
+    expect(lines.map((e) => e.key).sort()).toEqual(two.nodes[0].children.filter((_, i) => i % 2 === 0).map((c) => `s${c.id}`).sort());
+    // a sub-node dragged clear of the others connects again
+    const away = setLayout(two, { pos: {}, off: { [two.nodes[0].children[1].id]: { x: 24, y: -14 } } });
+    const again = edges(away.nodes, resolve(away.nodes)!).filter((e) => e.kind === 'sub');
+    expect(again.map((e) => e.key)).toContain(`s${two.nodes[0].children[1].id}`);
+  });
+
+  it('spreads chain lines that share a side', () => {
+    const w = all(road([0, 0, 0]), [[10, 5], [50, 30], [10, 55]]);
+    const lines = edges(w.nodes, resolve(w.nodes)!).filter((e) => e.kind === 'chain');
+    const ends = lines.map((e) => e.d.split('L').at(-1));
+    expect(new Set(ends).size).toBe(2);
+  });
+
+  it('places a node added in a free layout below the one it follows', () => {
+    const r = all(road([2, 1]), [[4, 4], [40, 4]]);
+    const grown = addNodeAfter(r, r.nodes[0].id, newItem('n'));
+    expect(grown.nodes[1].x).toBe(4);
+    expect(grown.nodes[1].y).toBeGreaterThan(4 + PH);
+    expect(positioned(grown.nodes)).toBe(true);
+    const auto = road();
+    expect(addNodeAfter(auto, auto.nodes[0].id, newItem('n')).nodes[1].x).toBeUndefined();
+  });
+
+  it('resets everything, and validates layout fields in files', () => {
+    const base = all(road([2]), [[10, 10]]);
+    const arr = setSubLayout(base, base.nodes[0].id, 'left', 2);
+    const dragged = setLayout(arr, { pos: {}, off: { [arr.nodes[0].children[0].id]: { x: 3, y: 4 } } });
+    const back = parseImport(exportJson([dragged]))[0];
+    expect(back.nodes[0]).toMatchObject({ x: 10, y: 10, side: 'left', cols: 2 });
+    expect(back.nodes[0].children[0]).toMatchObject({ dx: 3, dy: 4 });
+    expect(JSON.stringify(resetLayout(dragged))).not.toMatch(/"(x|y|dx|dy|side|cols)"/);
+    const edit = (fn: (b: any) => void) => { const bad = JSON.parse(exportJson([dragged])); fn(bad.roadmaps[0].nodes[0]); return JSON.stringify(bad); };
+    for (const [key, value] of [['x', LIMITS.cells + 1], ['x', 1.5], ['x', -1], ['side', 'diagonal'], ['cols', 5], ['cols', 0]] as const)
+      expect(() => parseImport(edit((n) => { n[key] = value; }))).toThrow();
+    expect(() => parseImport(edit((n) => { n.children[0].dx = LIMITS.offset + 1; }))).toThrow();
   });
 });
