@@ -78,3 +78,8 @@ export function download(roadmaps: Roadmap[], name: string) {
 export const slug = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'roadmap';
 
 export const report = (e: unknown) => alert(e instanceof Error ? e.message : String(e));
+
+/** Plain-text chips; React escapes the content. */
+export function Tags({ tags }: { tags: string[] }) {
+  return tags.length ? <ul className="tags" aria-label="Tags">{tags.map((t) => <li key={t}>{t}</li>)}</ul> : null;
+}

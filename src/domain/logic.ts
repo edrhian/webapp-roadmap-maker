@@ -79,3 +79,29 @@ export function addSubNode(r: Roadmap, targetId: string, sub: SubNode): Roadmap 
   children.splice(i + 1, 0, sub);
   return { ...r, nodes: r.nodes.map((n) => (n === parent ? { ...n, children } : n)) };
 }
+
+/** Turns "a, B,  c" into clean tags: trimmed, spaces collapsed, no empties, no case-insensitive duplicates, within the limits. */
+export function parseTags(input: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of input.split(',')) {
+    const t = raw.replace(/\s+/g, ' ').trim();
+    const key = t.toLowerCase();
+    if (!t || seen.has(key)) continue;
+    if (t.length > LIMITS.tag) throw new Error(`A tag can have at most ${LIMITS.tag} characters: "${t.slice(0, 12)}…"`);
+    seen.add(key);
+    out.push(t);
+  }
+  if (out.length > LIMITS.tags) throw new Error(`A roadmap can have at most ${LIMITS.tags} tags.`);
+  return out;
+}
+
+/** Every tag in use, one spelling each (the first seen), sorted. */
+export function allTags(roadmaps: Roadmap[]): string[] {
+  const byKey = new Map<string, string>();
+  for (const r of roadmaps) for (const t of r.tags) if (!byKey.has(t.toLowerCase())) byKey.set(t.toLowerCase(), t);
+  return [...byKey.values()].sort((a, b) => a.localeCompare(b));
+}
+
+/** True when the roadmap has every one of `wanted` (case-insensitive). */
+export const hasTags = (r: Roadmap, wanted: string[]) => wanted.every((w) => r.tags.some((t) => t.toLowerCase() === w.toLowerCase()));

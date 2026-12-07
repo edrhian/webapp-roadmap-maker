@@ -171,3 +171,9 @@ fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; di
   .path > li::after { display: none; }
   .add-sub { grid-area: auto; padding-left: 32px; }
 }
+
+.tags { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 8px 0; }
+.tags li { border: 1px solid var(--border); border-radius: 999px; padding: 1px 10px; font-size: .85rem; color: var(--muted); }
+.tagfilter { display: flex; flex-wrap: wrap; gap: 6px; }
+.tagfilter button { border-radius: 999px; padding: 2px 10px; font-size: .85rem; }
+.tagfilter .clear { border-style: dashed; }

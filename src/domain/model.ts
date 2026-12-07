@@ -14,6 +14,8 @@ export const LIMITS = {
   children: 50,
   resources: 50,
   title: 200,
+  tags: 10,
+  tag: 30,
   text: 20_000,
   url: 2048,
 } as const;
@@ -33,6 +35,12 @@ export function safeUrl(raw: string): string | null {
 const id = z.string().min(1).max(100);
 const title = z.string().trim().min(1).max(LIMITS.title);
 const text = z.string().max(LIMITS.text).default('');
+// Stored tags are always in the form the editor produces: single spaces, no commas, no control characters.
+const tag = z.string().transform((s) => s.replace(/\s+/g, ' ').trim())
+  .pipe(z.string().min(1).max(LIMITS.tag).regex(/^[^,\p{Cc}]*$/u, 'No commas or control characters.'));
+// toLowerCase (not toLocaleLowerCase): uniqueness must not depend on the reader's locale.
+const tags = z.array(tag).max(LIMITS.tags).default([])
+  .refine((t) => new Set(t.map((x) => x.toLowerCase())).size === t.length, 'Duplicate tags.');
 
 const resource = z.object({
   id,
@@ -56,15 +64,21 @@ const item = {
 const subNode = z.object({ ...item, children: z.array(z.never()).max(0).default([]) });
 const node = z.object({ ...item, children: z.array(subNode).max(LIMITS.children).default([]) });
 
-export const roadmapSchema = z.object({
-  schemaVersion: z.literal(1),
+// A v1 payload predates tags, so a `tags` key in one is an unknown field and is ignored, as before.
+const dropV1Tags = (v: unknown) =>
+  v && typeof v === 'object' && (v as { schemaVersion?: unknown }).schemaVersion === 1 ? { ...v, tags: undefined } : v;
+
+export const roadmapSchema = z.preprocess(dropV1Tags, z.object({
+  // v1 files and stored rows (no tags) are accepted and come out as v2 with an empty tag list.
+  schemaVersion: z.union([z.literal(1), z.literal(2)]).transform(() => 2 as const),
   id,
   title,
   description: text,
+  tags,
   nodes: z.array(node).max(LIMITS.nodes).default([]),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
-});
+}));
 
 export type Roadmap = z.infer<typeof roadmapSchema>;
 export type RoadmapNode = Roadmap['nodes'][number];
@@ -82,5 +96,5 @@ export function newItem(name: string): RoadmapNode {
 
 export function newRoadmap(name: string, description = ''): Roadmap {
   const t = now();
-  return { schemaVersion: 1, id: newId(), title: name, description, nodes: [], createdAt: t, updatedAt: t };
+  return { schemaVersion: 2, id: newId(), title: name, description, tags: [], nodes: [], createdAt: t, updatedAt: t };
 }
