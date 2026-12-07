@@ -29,7 +29,8 @@ const bundleSchema = z.object({
 
 // An empty tag list is left out of files (the reader defaults it), so a roadmap without tags is exactly
 // as large as it was before tags existed and a backup that was restorable stays restorable.
-const slim = (r: Roadmap) => (r.tags.length ? r : { ...r, tags: undefined });
+// Raw stored rows may predate tags (or be damaged), so only a real empty array is dropped.
+const slim = (r: Roadmap) => (Array.isArray(r.tags) && r.tags.length === 0 ? { ...r, tags: undefined } : r);
 
 export const exportJson = (roadmaps: Roadmap[], backup?: Backup, omitted?: number) =>
   JSON.stringify({ format: backup || omitted ? PARTIAL : FULL, backup, omitted: omitted || undefined, roadmaps: roadmaps.map(slim) }, null, 2);

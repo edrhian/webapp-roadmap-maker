@@ -311,6 +311,20 @@ describe('adding nodes', () => {
   });
 });
 
+describe('raw v1 rows', () => {
+  const v1 = () => { const { tags: _t, ...old } = newRoadmap('old'); return { ...old, schemaVersion: 1 } as never; };
+  it('can be sized, compared and replaced like any other row', async () => {
+    await db.roadmaps.clear();
+    const row = v1();
+    await db.roadmaps.put(row);
+    expect(restorableBytes(row)).toBeGreaterThan(0);
+    const [seen] = await snapshotMatches([row]);
+    expect(seen).not.toBe(UNCOMPARABLE);
+    expect(seen).toBeTypeOf('string');
+    await db.roadmaps.clear();
+  });
+});
+
 describe('moving items', () => {
   const sub = (t: string) => ({ ...newItem(t), children: [] });
   const road = () => ({ ...newRoadmap('r'), nodes: [
