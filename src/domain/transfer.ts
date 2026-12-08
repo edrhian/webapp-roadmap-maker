@@ -54,7 +54,7 @@ function withRoomyId(x: any): any {
   return idBytes(x.id) < idBytes(UUID_SIZED) ? { ...x, id: UUID_SIZED } : x;
 }
 
-const mapList = (v: unknown, f: (x: any) => any) => (Array.isArray(v) ? Array.prototype.map.call(v, f) : v);
+const mapList = (v: unknown, f: (x: any) => any) => (Array.isArray(v) ? Array.from(v, f) : v);
 
 function roomyItem(item: any): any {
   if (!item || typeof item !== 'object') return item;

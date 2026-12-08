@@ -717,6 +717,7 @@ describe('headers and notes', () => {
     expect(resolve(placed.nodes, null, many)).toBeNull();
     const odd: any = [{ ...newItem('a') }];
     odd.map = 5; // an own, non-callable `map`, as structured cloning can leave on a stored array
+    odd.constructor = 5; // and an own `constructor`
     expect(roadmapSchema.safeParse({ ...r, schemaVersion: 2, nodes: odd }).success).toBe(true);
     const long = { ...r, notes: [{ id: 'x', text: 'y' }] };
     expect(restorableBytes(long)).toBe(restorableBytes({ ...long, notes: [{ id: crypto.randomUUID(), text: 'y' }] })); // short note ids are costed as UUIDs

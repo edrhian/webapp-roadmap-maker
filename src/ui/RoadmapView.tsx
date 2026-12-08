@@ -163,7 +163,7 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
   }
 
   const card = (i: Item, kind: 'parent' | 'sub') => (
-    <NodeCard item={i} kind={kind} editing={editing} onGrab={editing && wide && (kind === 'parent' || layout) ? (e) => grab(i.id, kind, e) : undefined}
+    <NodeCard item={i} kind={kind} editing={editing} onGrab={editing && wide && (layout || (kind === 'parent' && !positioned(roadmap.nodes))) ? (e) => grab(i.id, kind, e) : undefined}
       onOpen={() => { if (!adding.current && !suppressClick.current) setSelected(i.id); }} onAdd={(k) => void add(k, i.id)}
       move={canMove(roadmap, i.id)} onMove={(by) => void edit((r) => moveItem(r, i.id, by))}
       onStatus={(status: Status) => void edit((r) => updateItem(r, i.id, { status }))} />
@@ -212,7 +212,10 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
       <Progress roadmap={roadmap} />
 
       {editing && wide && roadmap.nodes.length > 0 && (
+        <>
+        {!layout && positioned(roadmap.nodes) && <p className="hint" role="status">The saved layout can't be shown on the canvas right now (for example, there is no room left for all the notes). Dragging is off so it isn't rearranged by accident; use “Reset layout” to start over.</p>}
         <p className="hint">Drag nodes, sub-nodes and notes to place them on the grid; sub-nodes move with their parent. Headers sit on the path like nodes; notes stay off it. Choose a node to set its sub-node side and columns. “Reset layout” returns to the automatic layout. ↑ ↓ change the order.</p>
+        </>
       )}
       {layout ? <FreeCanvas nodes={roadmap.nodes} notes={roadmap.notes} layout={layout} editing={editing} card={card} noteCard={noteCard} /> : (
       <ol className="path">

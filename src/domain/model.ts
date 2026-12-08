@@ -89,18 +89,20 @@ const node = z.object({
 const note = z.object({ id, text: z.string().trim().min(1).max(LIMITS.note), x: cell.optional(), y: cell.optional() });
 
 // Older payloads predate some keys (v1: tags; v1 and v2: notes), so those are unknown fields there and are ignored.
+// If normalising an older row fails, the row is passed on as unusable (null) so it shows up as damaged; it is
+// never handed to the v3 rules, which would read an ignored legacy field differently.
 const dropNewerKeys = (v: unknown): unknown => {
-  try { return dropNewerKeysUnsafe(v); } catch { return v; } // anything odd is left for the validator to judge
+  try { return dropNewerKeysUnsafe(v); } catch { return null; }
 };
 const dropNewerKeysUnsafe = (v: unknown) => {
   const ver = v && typeof v === 'object' ? (v as { schemaVersion?: unknown }).schemaVersion : undefined;
   if (ver !== 1 && ver !== 2) return v;
   // Headers exist from v3 on: an older file's node `kind` is an unknown field and is ignored, as before.
   const nodes = (v as { nodes?: unknown }).nodes;
-  // Array.prototype.map.call reads elements by index only: a stored array with an odd own `map` property
-  // must not make this throw (that would fail the whole library read instead of just this row's validation).
+  // Array.from reads elements by index and ignores own `map`/`constructor` properties that structured cloning can
+  // leave on a stored array; it must not make this throw (that would fail the whole library read instead of just this row's validation).
   const plain = Array.isArray(nodes)
-    ? Array.prototype.map.call(nodes, (n: unknown) => (n && typeof n === 'object' ? { ...n, kind: undefined } : n))
+    ? Array.from(nodes, (n: unknown) => (n && typeof n === 'object' ? { ...n, kind: undefined } : n))
     : nodes;
   return { ...(v as object), nodes: plain, notes: undefined, ...(ver === 1 ? { tags: undefined } : {}) };
 };
