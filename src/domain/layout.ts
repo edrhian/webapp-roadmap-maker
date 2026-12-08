@@ -5,7 +5,7 @@ import { LIMITS, type RoadmapNode } from './model';
  * positions, clamping, connectors and arrangement are plain functions of the data (no DOM measuring).
  */
 export const GRID = 10;
-export const CW = 84; // canvas width in cells (840px, fits the page column); it never grows sideways
+export const CW = 94; // canvas width in cells (940px); it never grows sideways
 export const CH = 60; // minimum canvas height in cells (600px); it grows downwards with the content
 export const PW = 20, PH = 5; // parent card (taller than a sub-node)
 export const SH = 4; // sub-node card height; its width depends on the titles (see subWidth)
