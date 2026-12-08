@@ -1,4 +1,4 @@
-import { positioned, offsetsOf, own, relBounds, subWidth, type Layout, type Side } from './layout';
+import { positioned, offsetsOf, own, relBounds, resolve, subWidth, type Layout, type Side } from './layout';
 import { LIMITS, isHeader, type Item, type Note, type Roadmap, type RoadmapNode, type SubNode } from './model';
 
 export const allItems = (r: Roadmap): Item[] => r.nodes.flatMap((n) => [n, ...n.children]);
@@ -117,7 +117,12 @@ export const hasTags = (r: Roadmap, wanted: string[]) => wanted.every((w) => r.t
 /** Appends a note (it has no place on the path). */
 export function addNote(r: Roadmap, note: Note): Roadmap {
   if (r.notes.length >= LIMITS.notes) throw new Error(`A roadmap can have at most ${LIMITS.notes} notes.`);
-  return { ...r, notes: [...r.notes, note] };
+  const next = { ...r, notes: [...r.notes, note] };
+  // A saved free layout has to stay showable: refuse a note that would leave it no place to go.
+  if (positioned(r.nodes) && resolve(r.nodes, null, r.notes) && !resolve(next.nodes, null, next.notes)) {
+    throw new Error('There is no room left on the canvas for another note. Move or delete something first.');
+  }
+  return next;
 }
 
 export function updateNote(r: Roadmap, id: string, text: string): Roadmap {

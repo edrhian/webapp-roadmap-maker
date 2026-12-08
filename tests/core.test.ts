@@ -710,6 +710,16 @@ describe('headers and notes', () => {
     expect(imported.notes.map((x) => x.text)).toEqual(['a', 'b']);
   });
 
+  it('uses any free column of the lowest row, and refuses a note the canvas has no room for', () => {
+    const r = base();
+    const low = setLayout(r, { pos: Object.fromEntries(r.nodes.map((n, i) => [n.id, { x: 2, y: LIMITS.cells - PH - i }])), off: {} });
+    const one = addNote(low, newNote('one'));
+    expect(resolve(one.nodes, null, one.notes)).not.toBeNull();
+    let full = low;
+    expect(() => { for (let i = 0; i < 20; i++) full = addNote(full, newNote('n' + i)); }).toThrow(/no room/);
+    expect(resolve(full.nodes, null, full.notes)).not.toBeNull(); // the roadmap stayed showable
+  });
+
   it('refuses to stack unsaved notes when no free slot is left, and survives odd legacy arrays', () => {
     const r = base();
     const placed = setLayout(r, { pos: Object.fromEntries(r.nodes.map((n, i) => [n.id, { x: 5 + i * 30, y: LIMITS.cells - PH }])), off: {} });

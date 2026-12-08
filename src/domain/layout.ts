@@ -172,7 +172,12 @@ export function resolve(nodes: RoadmapNode[], draft?: Layout | null, notes: Note
     let at: Pos;
     do { at = { x: 2 + (k % perRow) * (NW + 2), y: low + 2 + Math.floor(k / perRow) * (NH + 2) }; k++; }
     while (!fits(at) && at.y <= LIMITS.cells - NH); // skip slots that are taken
-    if (!fits(at)) return null; // no free slot left in the supported range: ordered view
+    if (!fits(at)) { // past the bottom: every column of the lowest possible row is still a candidate
+      const row = Array.from({ length: perRow }, (_, c) => ({ x: 2 + c * (NW + 2), y: LIMITS.cells - NH }));
+      const free = row.find(fits);
+      if (!free) return null; // no free slot left in the supported range: ordered view
+      at = free;
+    }
     put(note.id, at);
   }
   return out;
