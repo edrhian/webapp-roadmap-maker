@@ -1,7 +1,8 @@
 import { useRef, useState, type FormEvent } from 'react';
 import Markdown from 'react-markdown';
-import { findItem, moveItem, removeItem, updateItem } from '../domain/logic';
-import { LIMITS, newId, safeUrl, type Item, type Resource, type Roadmap, type Status } from '../domain/model';
+import { SIDES, type Side } from '../domain/layout';
+import { findItem, moveItem, removeItem, setSubLayout, updateItem } from '../domain/logic';
+import { LIMITS, newId, safeUrl, type Item, type Resource, type Roadmap, type RoadmapNode, type Status } from '../domain/model';
 import { Dialog } from './common';
 
 type Props = {
@@ -13,6 +14,7 @@ type Props = {
   startEditing: boolean;
   onAdd: (kind: 'node' | 'sub') => Promise<boolean>;
   move: { up: boolean; down: boolean };
+  freeLayout: boolean;
 };
 
 function ExternalLink({ href, children }: { href?: string; children?: React.ReactNode }) {
@@ -22,7 +24,7 @@ function ExternalLink({ href, children }: { href?: string; children?: React.Reac
   return <><a href={url} target="_blank" rel="noopener noreferrer">{children}</a> <small className="host">({new URL(url).host})</small></>;
 }
 
-export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEditing, onAdd, move }: Props) {
+export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEditing, onAdd, move, freeLayout }: Props) {
   const [editing, setEditing] = useState(startEditing);
   const [error, setError] = useState('');
   const saving = useRef(false);
@@ -109,6 +111,25 @@ export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEdit
           {kind === 'parent' && <button className="add" disabled={busy} onClick={() => void addNext('node')}>+ Add node</button>}
           <button className="add" disabled={busy} onClick={() => void addNext('sub')}>+ Add sub-node</button>
         </div>
+      )}
+      {roadmapEditing && freeLayout && kind === 'parent' && (item as RoadmapNode).children.length > 0 && (
+        <fieldset className="subs">
+          <legend>Sub-node layout</legend>
+          <label>Side{' '}
+            <select disabled={busy} value={(item as RoadmapNode).side ?? 'right'}
+              onChange={(e) => { const side = e.target.value as Side; void edit((r) => setSubLayout(r, item.id, { side })); }}>
+              {SIDES.map((s) => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
+            </select>
+          </label>
+          <label>Columns{' '}
+            <select disabled={busy} value={(item as RoadmapNode).cols ?? 1}
+              onChange={(e) => { const cols = Number(e.target.value); void edit((r) => setSubLayout(r, item.id, { cols })); }}>
+              {Array.from({ length: LIMITS.cols }, (_, i) => i + 1).map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </label>
+          <button disabled={busy} onClick={() => void edit((r) => setSubLayout(r, item.id, {}))}>Re-arrange sub-nodes</button>
+          <small>Changing the side or columns re-arranges all of this node's sub-nodes; drag one to move it on its own.</small>
+        </fieldset>
       )}
       <fieldset className="status">
         <legend>Status</legend>
