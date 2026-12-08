@@ -572,6 +572,19 @@ describe('free layout', () => {
     const q = all(road([1, 1]), [[4, 4], [40, 4]]);
     const placed = addNodeAfter(q, q.nodes[0].id, newItem('n'));
     expect(Number.isInteger(placed.nodes[1].y)).toBe(true);
+    const wideGroup = all(road([2]), [[10, 10]]);
+    wideGroup.nodes[0].children[0].dx = -100; wideGroup.nodes[0].children[0].dy = 10;
+    wideGroup.nodes[0].children[1].dx = 100; wideGroup.nodes[0].children[1].dy = 10;
+    expect(resolve(wideGroup.nodes)).toBeNull(); // wider than the canvas: ordered view instead
+    expect(arrange(wideGroup.nodes)).toBeNull();
+    const dup = all(road([1, 1]), [[10, 10], [40, 10]]);
+    dup.nodes[1].children[0].id = dup.nodes[0].children[0].id;
+    expect(resolve(dup.nodes)).toBeNull(); // a reused id: ordered view
+    const mid = all(road([2]), [[10, 10]]);
+    mid.nodes[0].side = 'bottom'; mid.nodes[0].cols = 2;
+    const edge = setLayout(mid, { pos: { [mid.nodes[0].id]: { x: 400, y: 10 } }, off: {} });
+    const rr = resolve(edge.nodes)!;
+    for (const c of edge.nodes[0].children) expect(rr.subs[c.id].x + rr.subs[c.id].w).toBeLessThanOrEqual(CW);
     expect(arrange(road(Array.from({ length: 3000 }, () => 0)).nodes)).toBeNull();
   });
 

@@ -70,8 +70,9 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
     if (e.button !== 0 || (e.target as Element).closest('.quick')) return;
     if (stopDrag.current || draft) { // no drag now, but a swipe over a card still must not open its panel
       const x0 = e.pageX, y0 = e.pageY;
-      const mv = (ev: PointerEvent) => { if (Math.hypot(ev.pageX - x0, ev.pageY - y0) >= 5) suppressClick.current = true; };
-      const done = () => {
+      const mv = (ev: PointerEvent) => { if (ev.pointerId === e.pointerId && Math.hypot(ev.pageX - x0, ev.pageY - y0) >= 5) suppressClick.current = true; };
+      const done = (ev: PointerEvent) => {
+        if (ev.pointerId !== e.pointerId) return; // another pointer's release doesn't end this observer
         removeEventListener('pointermove', mv); removeEventListener('pointerup', done); removeEventListener('pointercancel', done);
         setTimeout(() => { if (!stopDrag.current) suppressClick.current = false; }, 0); // not while another drag still owns it
       };

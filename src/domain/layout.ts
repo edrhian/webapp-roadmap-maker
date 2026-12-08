@@ -100,7 +100,11 @@ const between = (v: number, lo: number, hi: number) => Math.round(Math.max(lo, M
 /** Keeps the whole group (parent and sub-nodes) inside the canvas sideways and below the top; downwards it may grow. */
 export function clampGroup(p: Pos, offs: Record<string, Pos>, SW: number = SW_MAX): Pos {
   const b = relBounds(offs, SW);
-  return { x: between(p.x, -b.minX, CW - b.maxX), y: between(p.y, -b.minY, LIMITS.cells - b.maxY) };
+  // Whole cells only: round inward, so a half-cell extent (centred presets) can't end up past the edge.
+  return {
+    x: between(p.x, Math.ceil(-b.minX), Math.floor(CW - b.maxX)),
+    y: between(p.y, Math.ceil(-b.minY), Math.floor(LIMITS.cells - b.maxY)),
+  };
 }
 
 /** Canvas height in pixels: at least the minimum, otherwise down to the lowest card plus some room. */
@@ -120,12 +124,15 @@ export type Resolved = {
 /** Final boxes for drawing, or null when the roadmap has no free layout. A draft overrides saved values. */
 export function resolve(nodes: RoadmapNode[], draft?: Layout | null): Resolved | null {
   const out: Resolved = { parents: dict(), subs: dict(), pos: dict(), off: dict() };
+  // Cards and drags are keyed by id: a file that reuses an id can't be laid out freely (ordered view instead).
+  const ids = new Set<string>();
+  for (const n of nodes) for (const id of [n.id, ...n.children.map((c) => c.id)]) { if (ids.has(id)) return null; ids.add(id); }
   for (const n of nodes) {
     const raw = own(draft?.pos, n.id) ?? (n.x !== undefined && n.y !== undefined ? { x: n.x, y: n.y } : null);
     if (!raw) return null;
     const offs = offsetsOf(n, draft?.off), sw = subWidth(n);
     const b = relBounds(offs, sw);
-    if (b.maxX - b.minX > CW) return null; // an imported group wider than the canvas can't be shown: ordered view
+    if (Math.ceil(b.maxX) - Math.floor(b.minX) > CW) return null; // an imported group wider than the canvas can't be shown: ordered view
     const p = clampGroup(raw, offs, sw);
     out.pos[n.id] = p;
     out.parents[n.id] = { ...p, w: PW, h: PH };
@@ -144,10 +151,13 @@ export function resolve(nodes: RoadmapNode[], draft?: Layout | null): Resolved |
  */
 export function arrange(nodes: RoadmapNode[]): Record<string, Pos> | null {
   const margin = 2, space = 4;
+  let tooWide = false;
   const groups = nodes.map((n) => {
     const b = relBounds(offsetsOf(n), subWidth(n));
+    if (Math.ceil(b.maxX) - Math.floor(b.minX) > CW) tooWide = true; // same limit as resolve()
     return { id: n.id, w: b.maxX - b.minX, h: b.maxY - b.minY, ox: -b.minX, oy: -b.minY };
   });
+  if (tooWide) return null;
   const rows: { g: (typeof groups)[number]; at: number }[][] = [[]];
   let used = 0;
   for (const g of groups) {
