@@ -48,6 +48,7 @@ button:disabled { opacity: .5; cursor: default; }
 .list { list-style: none; padding: 0; }
 .card h2 { margin: 0; font-size: 1.15rem; }
 main:has(.dashboard) { max-width: 1280px; }
+main:has(.canvas-fixed) { max-width: 1040px; }
 .dashboard { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 32px; align-items: start; }
 .controls { display: grid; gap: 16px; }
 .controls > * { margin: 0; }
@@ -179,7 +180,7 @@ fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; di
 .tagfilter .clear { border-style: dashed; }
 
 /* Free layout: a fixed-size canvas; every card has a fixed size and a grid position. */
-.canvas-fixed { position: relative; box-sizing: content-box; margin: 16px 0 32px; border: 1px solid var(--line); border-radius: 12px; max-width: none; }
+.canvas-fixed { position: relative; box-sizing: content-box; margin: 16px auto 32px; border: 1px solid var(--line); border-radius: 12px; max-width: none; }
 .canvas-fixed.editing { background-image: radial-gradient(var(--line) 1.2px, transparent 1.2px); background-size: 20px 20px; }
 .canvas-fixed .links { position: absolute; inset: 0; pointer-events: none; }
 .canvas-fixed .links path { fill: none; stroke-linejoin: round; }

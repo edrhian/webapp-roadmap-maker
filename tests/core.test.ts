@@ -565,6 +565,12 @@ describe('free layout', () => {
     const wide = setSubLayout(r, r.nodes[0].id, { side: 'right', cols: 4 });
     const res = resolve(wide.nodes)!;
     for (const c of wide.nodes[0].children) expect(res.subs[c.id].x + res.subs[c.id].w).toBeLessThanOrEqual(CW);
+    // the wider canvas doesn't change how many columns a preset uses: saved groups keep their shape.
+    // Long titles make every sub-node 30 cells wide: 1 column fits in 84 cells, 2 would fit in CW (94).
+    const longer = { ...wide, nodes: wide.nodes.map((n) => ({ ...n, children: n.children.map((c) => ({ ...c, title: 'x'.repeat(200) })) })) };
+    expect(subWidth(longer.nodes[0])).toBe(30);
+    const lr = resolve(longer.nodes)!;
+    expect(new Set(longer.nodes[0].children.map((c) => lr.subs[c.id].x)).size).toBe(1);
     const key = ['constructor', '__proto__', 'hasOwnProperty'];
     const hostile = setLayout(r, { pos: Object.fromEntries(key.map((k) => [k, { x: 1, y: 1 }])), off: {} });
     expect(hostile.nodes[0].x).toBe(10);

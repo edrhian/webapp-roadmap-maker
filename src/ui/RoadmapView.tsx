@@ -11,7 +11,7 @@ import { NodeCard, type AddKind } from './NodeCard';
 
 /** The free layout needs the full canvas width (page column 848px + margins); smaller screens get the automatic layout. */
 function useWide() {
-  const query = '(min-width: 880px)';
+  const query = '(min-width: 1000px)';
   const [wide, setWide] = useState(() => matchMedia(query).matches);
   useEffect(() => {
     const m = matchMedia(query);

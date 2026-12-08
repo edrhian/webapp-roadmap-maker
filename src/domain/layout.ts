@@ -5,7 +5,7 @@ import { LIMITS, type RoadmapNode } from './model';
  * positions, clamping, connectors and arrangement are plain functions of the data (no DOM measuring).
  */
 export const GRID = 10;
-export const CW = 84; // canvas width in cells (840px, fits the page column); it never grows sideways
+export const CW = 94; // canvas width in cells (940px); it never grows sideways
 export const CH = 60; // minimum canvas height in cells (600px); it grows downwards with the content
 export const PW = 20, PH = 5; // parent card (taller than a sub-node)
 export const SH = 4; // sub-node card height; its width depends on the titles (see subWidth)
@@ -89,9 +89,14 @@ export const own = <T,>(o: Record<string, T> | null | undefined, k: string): T |
   o && Object.hasOwn(o, k) ? o[k] : undefined;
 const dict = <T,>() => Object.create(null) as Record<string, T>; // no prototype: any id is a plain key
 
-/** Columns that really fit: a preset never makes a group wider than the canvas. */
+/**
+ * Columns that really fit: a preset never makes a group wider than the canvas. The fit is always measured against
+ * the original 84-cell width, not CW: saved layouts place their groups assuming those columns, so a wider canvas
+ * must not re-arrange them (and overlap their neighbours). The extra width is room to place groups.
+ */
+const FIT_W = 84;
 function fitCols(side: Side, cols: number, sw: number): number {
-  const room = side === 'left' || side === 'right' ? CW - PW - GAP : CW;
+  const room = side === 'left' || side === 'right' ? FIT_W - PW - GAP : FIT_W;
   return Math.max(1, Math.min(cols, Math.floor((room + CG) / (sw + CG))));
 }
 
