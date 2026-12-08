@@ -93,7 +93,7 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
       return;
     }
     const sx = e.pageX, sy = e.pageY; // page coordinates, so scrolling during a drag doesn't shift the card
-    let active = false, dead = false, last: Layout | null = null;
+    let active = false, dead = false, last: Layout | null = null, good: Layout | null = null;
     let from: { x: number; y: number } | null = null;
     const startedAt = roadmap.updatedAt; // a change from elsewhere (another tab, Reset layout) voids this drag
     const pointer = e.pointerId; // only the pointer that started the drag moves or ends it
@@ -135,6 +135,9 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
         // The parent's effective position is saved with it, so the preview and the saved result agree.
         last = { pos: { [owner.id]: at }, off: { [id]: o } };
       }
+      // A position the canvas could not show (no resolved layout) is never previewed or saved: the last good one stays.
+      if (!resolve(roadmap.nodes, last, roadmap.notes)) { last = good; return; }
+      good = last;
       setDraft(last);
     };
     let firstPos: Layout['pos'] | null = null;
