@@ -124,6 +124,8 @@ export function resolve(nodes: RoadmapNode[], draft?: Layout | null): Resolved |
     const raw = own(draft?.pos, n.id) ?? (n.x !== undefined && n.y !== undefined ? { x: n.x, y: n.y } : null);
     if (!raw) return null;
     const offs = offsetsOf(n, draft?.off), sw = subWidth(n);
+    const b = relBounds(offs, sw);
+    if (b.maxX - b.minX > CW) return null; // an imported group wider than the canvas can't be shown: ordered view
     const p = clampGroup(raw, offs, sw);
     out.pos[n.id] = p;
     out.parents[n.id] = { ...p, w: PW, h: PH };

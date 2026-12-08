@@ -67,7 +67,17 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
   useEffect(() => () => stopDrag.current?.(), [editing, wide]); // also when the screen gets too narrow for the free layout
 
   function grab(id: string, kind: 'parent' | 'sub', e: React.PointerEvent) {
-    if (e.button !== 0 || stopDrag.current || draft || (e.target as Element).closest('.quick')) return; // one drag at a time; none while the last one's save is pending (the draft clears once the saved revision arrives)
+    if (e.button !== 0 || (e.target as Element).closest('.quick')) return;
+    if (stopDrag.current || draft) { // no drag now, but a swipe over a card still must not open its panel
+      const x0 = e.pageX, y0 = e.pageY;
+      const mv = (ev: PointerEvent) => { if (Math.hypot(ev.pageX - x0, ev.pageY - y0) >= 5) suppressClick.current = true; };
+      const done = () => {
+        removeEventListener('pointermove', mv); removeEventListener('pointerup', done); removeEventListener('pointercancel', done);
+        setTimeout(() => { if (!stopDrag.current) suppressClick.current = false; }, 0); // not while another drag still owns it
+      };
+      addEventListener('pointermove', mv); addEventListener('pointerup', done); addEventListener('pointercancel', done);
+      return;
+    }
     const sx = e.pageX, sy = e.pageY; // page coordinates, so scrolling during a drag doesn't shift the card
     let active = false, dead = false, last: Layout | null = null;
     let from: { x: number; y: number } | null = null;
