@@ -190,12 +190,12 @@ export function parseBundle(raw: string): Bundle {
   return { roadmaps: roadmaps.map(uniqueItemIds), backup, omitted };
 }
 
-/** Item and resource ids from a file are never trusted to be unique. */
+/** Item, note and resource ids from a file are never trusted to be unique. */
 function uniqueItemIds(r: Roadmap): Roadmap {
   const fresh = <T extends { resources: { id: string }[] }>(i: T) => ({
     ...i, id: newId(), resources: i.resources.map((x) => ({ ...x, id: newId() })),
   });
-  return { ...r, nodes: r.nodes.map((n) => ({ ...fresh(n), children: n.children.map(fresh) })) };
+  return { ...r, notes: r.notes.map((n) => ({ ...n, id: newId() })), nodes: r.nodes.map((n) => ({ ...fresh(n), children: n.children.map(fresh) })) };
 }
 
 export function resetProgress(r: Roadmap): Roadmap {

@@ -14,6 +14,8 @@ export function NotePanel({ note, edit, onClose, roadmapEditing, fresh }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const dirty = useRef(false);
+  const opened = useRef(note.text); // the text this form was opened against
+  const selectedOnce = useRef(false);
   const saving = useRef(false);
   const close = () => { if (!saving.current && (!dirty.current || confirm('Discard unsaved changes?'))) onClose(); };
 
@@ -23,7 +25,11 @@ export function NotePanel({ note, edit, onClose, roadmapEditing, fresh }: {
     const text = String(new FormData(e.currentTarget).get('text')).trim();
     if (!text) return setError('A note needs some text.');
     saving.current = true; setBusy(true);
-    const ok = await edit((r) => updateNote(r, note.id, text));
+    const ok = await edit((r) => {
+      const now = r.notes.find((n) => n.id === note.id);
+      if (now && now.text !== opened.current) throw new Error('This note was changed elsewhere (another tab?). Close it and open it again to see the new text.');
+      return updateNote(r, note.id, text);
+    });
     saving.current = false; setBusy(false);
     if (ok) { dirty.current = false; setError(''); onClose(); }
   }
@@ -41,7 +47,7 @@ export function NotePanel({ note, edit, onClose, roadmapEditing, fresh }: {
       {roadmapEditing ? (
         <form className="stack" onSubmit={save} onInput={() => { dirty.current = true; }}>
           <textarea readOnly={busy} name="text" rows={6} aria-label="Note text" data-autofocus maxLength={LIMITS.note} defaultValue={note.text}
-            onFocus={(e) => { if (fresh) e.currentTarget.select(); }} />
+            onFocus={(e) => { if (fresh && !selectedOnce.current) { selectedOnce.current = true; e.currentTarget.select(); } }} />
           <div className="toolbar">
             <button className="primary" disabled={busy}>Save</button>
             <button type="button" className="danger" disabled={busy} onClick={() => void del()}>Delete</button>

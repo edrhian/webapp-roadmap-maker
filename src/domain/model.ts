@@ -91,9 +91,11 @@ const note = z.object({ id, text: z.string().trim().min(1).max(LIMITS.note), x: 
 // Older payloads predate some keys (v1: tags; v1 and v2: notes), so those are unknown fields there and are ignored.
 const dropNewerKeys = (v: unknown) => {
   const ver = v && typeof v === 'object' ? (v as { schemaVersion?: unknown }).schemaVersion : undefined;
-  if (ver === 1) return { ...(v as object), tags: undefined, notes: undefined };
-  if (ver === 2) return { ...(v as object), notes: undefined };
-  return v;
+  if (ver !== 1 && ver !== 2) return v;
+  // Headers exist from v3 on: an older file's node `kind` is an unknown field and is ignored, as before.
+  const nodes = (v as { nodes?: unknown }).nodes;
+  const plain = Array.isArray(nodes) ? nodes.map((n) => (n && typeof n === 'object' ? { ...n, kind: undefined } : n)) : nodes;
+  return { ...(v as object), nodes: plain, notes: undefined, ...(ver === 1 ? { tags: undefined } : {}) };
 };
 
 export const roadmapSchema = z.preprocess(dropNewerKeys, z.object({

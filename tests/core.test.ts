@@ -687,6 +687,29 @@ describe('headers and notes', () => {
     expect(resetLayout(saved).notes.every((n) => n.x === undefined && n.y === undefined)).toBe(true);
   });
 
+  it('unsaved notes skip slots that saved notes occupy', () => {
+    let r = { ...base(), notes: [newNote('saved'), newNote('fresh')] };
+    r = setLayout(r, { pos: { [r.nodes[0].id]: { x: 10, y: 10 }, [r.nodes[1].id]: { x: 50, y: 10 } }, off: {} });
+    const free = resolve(r.nodes, null, [r.notes[1]])!.notes[r.notes[1].id]; // where it would wait alone
+    const blocked = setLayout(r, { pos: { [r.notes[0].id]: { x: free.x, y: free.y } }, off: {} });
+    const res = resolve(blocked.nodes, null, blocked.notes)!;
+    expect(res.notes[r.notes[0].id]).toMatchObject({ x: free.x, y: free.y }); // saved spot unchanged
+    const [a, b] = [res.notes[r.notes[0].id], res.notes[r.notes[1].id]];
+    expect(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h).toBe(false);
+  });
+
+  it('ignores a node kind in v1 and v2 files and gives imported notes fresh ids', () => {
+    const r = base();
+    const old = { ...r, schemaVersion: 2, nodes: [{ ...newItem('legacy'), status: 'done', description: 'keep', kind: 'header' }] };
+    const [n] = roadmapSchema.parse(old).nodes;
+    expect([n.kind, n.status, n.description]).toEqual([undefined, 'done', 'keep']);
+    expect(roadmapSchema.parse({ ...old, schemaVersion: 1, nodes: [{ ...old.nodes[0], kind: 42 }] }).nodes[0].status).toBe('done');
+    const dup = { ...r, notes: [{ id: 'same', text: 'a' }, { id: 'same', text: 'b' }] };
+    const imported = parseImport(exportJson([dup]))[0];
+    expect(new Set(imported.notes.map((x) => x.id)).size).toBe(2);
+    expect(imported.notes.map((x) => x.text)).toEqual(['a', 'b']);
+  });
+
   it('headers take part in the free layout like nodes', () => {
     const r = addNodeAfter(base(), '', newHeader('H'));
     const placed = setLayout(r, { pos: Object.fromEntries(r.nodes.map((n, i) => [n.id, { x: 5 + i * 30, y: 10 }])), off: {} });

@@ -32,5 +32,5 @@ Roadmaps are saved as schema version 3 (version 2 plus an optional `notes` list 
 version 2 added `tags`). Version 1 and 2 backups and rows already stored in the browser are still read, and become
 version 3 the next time they are saved. Files exported by this version cannot be imported by an older build of the
 app, and an older build that opens this browser's data would wrongly list version 3 roadmaps as damaged (it asks
-before deleting anything; decline). An older build that saves a roadmap also drops its layout positions. Use the
+before deleting anything; decline). An older build that saves a roadmap also drops its layout positions. An older build's "Replace" import can't tell that a stored version 3 roadmap holds notes and headers, so it would overwrite them without warning; use this build for imports. Use the
 same build for all tabs.

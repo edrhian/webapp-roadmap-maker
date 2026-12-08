@@ -153,14 +153,20 @@ export function resolve(nodes: RoadmapNode[], draft?: Layout | null, notes: Note
   let low = 0;
   for (const b of [...Object.values(out.parents), ...Object.values(out.subs)]) low = Math.max(low, b.y + b.h);
   const perRow = Math.max(1, Math.floor((CW - 4 + 2) / (NW + 2)));
+  const put = (id: string, at: Pos) => {
+    const p = { x: between(at.x, 0, CW - NW), y: between(at.y, 0, LIMITS.cells - NH) };
+    out.pos[id] = p;
+    out.notes[id] = { ...p, w: NW, h: NH };
+  };
+  const spot = (note: Note) => own(draft?.pos, note.id) ?? (note.x !== undefined && note.y !== undefined ? { x: note.x, y: note.y } : null);
+  for (const note of notes) { const s = spot(note); if (s) put(note.id, s); } // saved spots first: they never move
+  const taken = (p: Pos) => Object.values(out.notes).some((b) => p.x < b.x + b.w && b.x < p.x + NW && p.y < b.y + b.h && b.y < p.y + NH);
   let k = 0;
   for (const note of notes) {
-    const saved = own(draft?.pos, note.id) ?? (note.x !== undefined && note.y !== undefined ? { x: note.x, y: note.y } : null);
-    const at = saved ?? { x: 2 + (k % perRow) * (NW + 2), y: low + 2 + Math.floor(k / perRow) * (NH + 2) };
-    if (!saved) k++;
-    const p = { x: between(at.x, 0, CW - NW), y: between(at.y, 0, LIMITS.cells - NH) };
-    out.pos[note.id] = p;
-    out.notes[note.id] = { ...p, w: NW, h: NH };
+    if (spot(note)) continue;
+    let at: Pos;
+    do { at = { x: 2 + (k % perRow) * (NW + 2), y: low + 2 + Math.floor(k / perRow) * (NH + 2) }; k++; } while (taken(at) && k < 10_000); // skip slots a saved note occupies
+    put(note.id, at);
   }
   return out;
 }
