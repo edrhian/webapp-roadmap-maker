@@ -54,7 +54,7 @@ function withRoomyId(x: any): any {
   return idBytes(x.id) < idBytes(UUID_SIZED) ? { ...x, id: UUID_SIZED } : x;
 }
 
-const mapList = (v: unknown, f: (x: any) => any) => (Array.isArray(v) ? v.map(f) : v);
+const mapList = (v: unknown, f: (x: any) => any) => (Array.isArray(v) ? Array.prototype.map.call(v, f) : v);
 
 function roomyItem(item: any): any {
   if (!item || typeof item !== 'object') return item;
@@ -66,7 +66,7 @@ function roomyItem(item: any): any {
  * and after restoring has given it new (UUID) ids. Within the limit means it can be restored.
  */
 export function restorableBytes(r: Roadmap): number {
-  const roomy = { ...withRoomyId(r), nodes: mapList(r.nodes, roomyItem) } as Roadmap;
+  const roomy = { ...withRoomyId(r), nodes: mapList(r.nodes, roomyItem), notes: mapList(r.notes, withRoomyId) } as Roadmap;
   return byteLength(exportJson([roomy], LARGEST_BACKUP, MAX_OMITTED));
 }
 

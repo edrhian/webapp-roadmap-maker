@@ -17,6 +17,11 @@ export function NotePanel({ note, edit, onClose, roadmapEditing, fresh }: {
   const opened = useRef(note.text); // the text this form was opened against
   const selectedOnce = useRef(false);
   const saving = useRef(false);
+  /** Saving or deleting is only allowed against the text this panel was opened with. */
+  const stillSame = (r: Roadmap) => {
+    const now = r.notes.find((n) => n.id === note.id);
+    if (now && now.text !== opened.current) throw new Error('This note was changed elsewhere (another tab?). Close it and open it again to see the new text.');
+  };
   const close = () => { if (!saving.current && (!dirty.current || confirm('Discard unsaved changes?'))) onClose(); };
 
   async function save(e: FormEvent<HTMLFormElement>) {
@@ -25,11 +30,7 @@ export function NotePanel({ note, edit, onClose, roadmapEditing, fresh }: {
     const text = String(new FormData(e.currentTarget).get('text')).trim();
     if (!text) return setError('A note needs some text.');
     saving.current = true; setBusy(true);
-    const ok = await edit((r) => {
-      const now = r.notes.find((n) => n.id === note.id);
-      if (now && now.text !== opened.current) throw new Error('This note was changed elsewhere (another tab?). Close it and open it again to see the new text.');
-      return updateNote(r, note.id, text);
-    });
+    const ok = await edit((r) => { stillSame(r); return updateNote(r, note.id, text); });
     saving.current = false; setBusy(false);
     if (ok) { dirty.current = false; setError(''); onClose(); }
   }
@@ -37,7 +38,7 @@ export function NotePanel({ note, edit, onClose, roadmapEditing, fresh }: {
   async function del() {
     if (saving.current || !confirm('Delete this note?')) return;
     saving.current = true; setBusy(true);
-    const ok = await edit((r) => removeNote(r, note.id));
+    const ok = await edit((r) => { stillSame(r); return removeNote(r, note.id); });
     saving.current = false; setBusy(false);
     if (ok) onClose();
   }

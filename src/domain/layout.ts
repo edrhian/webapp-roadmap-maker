@@ -160,12 +160,19 @@ export function resolve(nodes: RoadmapNode[], draft?: Layout | null, notes: Note
   };
   const spot = (note: Note) => own(draft?.pos, note.id) ?? (note.x !== undefined && note.y !== undefined ? { x: note.x, y: note.y } : null);
   for (const note of notes) { const s = spot(note); if (s) put(note.id, s); } // saved spots first: they never move
-  const taken = (p: Pos) => Object.values(out.notes).some((b) => p.x < b.x + b.w && b.x < p.x + NW && p.y < b.y + b.h && b.y < p.y + NH);
+  // Collisions are judged on the final (clamped) rectangle, against every card and every note placed so far.
+  const fits = (at: Pos) => {
+    const p = { x: between(at.x, 0, CW - NW), y: between(at.y, 0, LIMITS.cells - NH) };
+    return ![...Object.values(out.parents), ...Object.values(out.subs), ...Object.values(out.notes)]
+      .some((b) => p.x < b.x + b.w && b.x < p.x + NW && p.y < b.y + b.h && b.y < p.y + NH);
+  };
   let k = 0;
   for (const note of notes) {
     if (spot(note)) continue;
     let at: Pos;
-    do { at = { x: 2 + (k % perRow) * (NW + 2), y: low + 2 + Math.floor(k / perRow) * (NH + 2) }; k++; } while (taken(at) && k < 10_000); // skip slots a saved note occupies
+    do { at = { x: 2 + (k % perRow) * (NW + 2), y: low + 2 + Math.floor(k / perRow) * (NH + 2) }; k++; }
+    while (!fits(at) && at.y <= LIMITS.cells - NH); // skip slots that are taken
+    if (!fits(at)) return null; // no free slot left in the supported range: ordered view
     put(note.id, at);
   }
   return out;

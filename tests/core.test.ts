@@ -710,6 +710,18 @@ describe('headers and notes', () => {
     expect(imported.notes.map((x) => x.text)).toEqual(['a', 'b']);
   });
 
+  it('refuses to stack unsaved notes when no free slot is left, and survives odd legacy arrays', () => {
+    const r = base();
+    const placed = setLayout(r, { pos: Object.fromEntries(r.nodes.map((n, i) => [n.id, { x: 5 + i * 30, y: LIMITS.cells - PH }])), off: {} });
+    const many = Array.from({ length: 40 }, (_, i) => newNote('n' + i));
+    expect(resolve(placed.nodes, null, many)).toBeNull();
+    const odd: any = [{ ...newItem('a') }];
+    odd.map = 5; // an own, non-callable `map`, as structured cloning can leave on a stored array
+    expect(roadmapSchema.safeParse({ ...r, schemaVersion: 2, nodes: odd }).success).toBe(true);
+    const long = { ...r, notes: [{ id: 'x', text: 'y' }] };
+    expect(restorableBytes(long)).toBe(restorableBytes({ ...long, notes: [{ id: crypto.randomUUID(), text: 'y' }] })); // short note ids are costed as UUIDs
+  });
+
   it('headers take part in the free layout like nodes', () => {
     const r = addNodeAfter(base(), '', newHeader('H'));
     const placed = setLayout(r, { pos: Object.fromEntries(r.nodes.map((n, i) => [n.id, { x: 5 + i * 30, y: 10 }])), off: {} });
