@@ -2,7 +2,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import Markdown from 'react-markdown';
 import { SIDES, type Side } from '../domain/layout';
 import { findItem, moveItem, removeItem, setSubLayout, updateItem } from '../domain/logic';
-import { LIMITS, newId, safeUrl, type Item, type Resource, type Roadmap, type RoadmapNode, type Status } from '../domain/model';
+import { LIMITS, isHeader, newId, safeUrl, type Item, type Resource, type Roadmap, type RoadmapNode, type Status } from '../domain/model';
 import { Dialog } from './common';
 
 type Props = {
@@ -12,7 +12,7 @@ type Props = {
   kind: 'parent' | 'sub';
   roadmapEditing: boolean; // status is locked while the roadmap structure is being edited
   startEditing: boolean;
-  onAdd: (kind: 'node' | 'sub') => Promise<boolean>;
+  onAdd: (kind: 'node' | 'sub' | 'header') => Promise<boolean>;
   move: { up: boolean; down: boolean };
   freeLayout: boolean;
 };
@@ -38,10 +38,11 @@ export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEdit
     if (saving.current || (editing && !discardOk())) return;
     unsaved.current.clear(); setError(''); setEditing(!editing);
   };
+  const header = isHeader(item); // title only: no status, description, resources or sub-nodes
   const [busy, setBusy] = useState(false); // forms are read-only meanwhile, so no draft can be lost
 
   /** Locks the panel until the add settles; a failed add leaves everything as it was. */
-  async function addNext(kind: 'node' | 'sub') {
+  async function addNext(kind: 'node' | 'sub' | 'header') {
     if (saving.current || !discardOk()) return;
     saving.current = true;
     setBusy(true);
@@ -74,7 +75,7 @@ export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEdit
     const title = String(f.get('title')).trim();
     if (!title) return setError('Title is required.');
     const form = e.currentTarget;
-    void submitOnce({ title, description: String(f.get('description')) }, () => {
+    void submitOnce(header ? { title } : { title, description: String(f.get('description')) }, () => {
       unsaved.current.delete(form);
       // Leaving edit mode would discard anything still typed into the resource form.
       if (![...unsaved.current].some((x) => x.isConnected)) setEditing(false);
@@ -109,10 +110,11 @@ export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEdit
       {roadmapEditing && (
         <div className="toolbar">
           {kind === 'parent' && <button className="add" disabled={busy} onClick={() => void addNext('node')}>+ Add node</button>}
-          <button className="add" disabled={busy} onClick={() => void addNext('sub')}>+ Add sub-node</button>
+          {kind === 'parent' && <button className="add" disabled={busy} onClick={() => void addNext('header')}>+ Add header</button>}
+          {!header && <button className="add" disabled={busy} onClick={() => void addNext('sub')}>+ Add sub-node</button>}
         </div>
       )}
-      {roadmapEditing && freeLayout && kind === 'parent' && (item as RoadmapNode).children.length > 0 && (
+      {roadmapEditing && freeLayout && kind === 'parent' && !header && (item as RoadmapNode).children.length > 0 && (
         <fieldset className="subs">
           <legend>Sub-node layout</legend>
           <label>Side{' '}
@@ -131,28 +133,28 @@ export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEdit
           <small>Changing the side or columns re-arranges all of this node's sub-nodes; drag one to move it on its own.</small>
         </fieldset>
       )}
-      <fieldset className="status">
+      {!header && <fieldset className="status">
         <legend>Status</legend>
         {(['unstarted', 'done', 'skipped'] as Status[]).map((s) => (
           <button key={s} className={s} aria-pressed={item.status === s} disabled={roadmapEditing} onClick={() => patch({ status: s })}>{s}</button>
         ))}
         {roadmapEditing && <small>Status is locked while editing the roadmap.</small>}
-      </fieldset>
+      </fieldset>}
 
       {editing ? (
         <form className="stack" onSubmit={save} onInput={touch}>
           <input readOnly={busy} name="title" data-autofocus={startEditing || undefined} onFocus={(e) => { if (startEditing && !selectedOnce.current) { selectedOnce.current = true; e.currentTarget.select(); } }} aria-label="Title" defaultValue={item.title} maxLength={LIMITS.title} />
-          <textarea readOnly={busy} name="description" aria-label="Description (Markdown)" rows={8} defaultValue={item.description} maxLength={LIMITS.text} />
+          {!header && <textarea readOnly={busy} name="description" aria-label="Description (Markdown)" rows={8} defaultValue={item.description} maxLength={LIMITS.text} />}
           <button className="primary" disabled={busy}>Save</button>
         </form>
-      ) : (
+      ) : header ? null : (
         <section>
           {/* No raw HTML (react-markdown default) and no images, which could be used for tracking. */}
           {item.description ? <Markdown skipHtml disallowedElements={['img']} components={{ a: ExternalLink }}>{item.description}</Markdown> : <p>No description yet.</p>}
         </section>
       )}
 
-      <h3>Resources</h3>
+      {!header && <><h3>Resources</h3>
       <ul>
         {item.resources.map((r) => (
           <li key={r.id}>
@@ -170,7 +172,7 @@ export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEdit
           <input readOnly={busy} name="note" placeholder="Note (optional)" aria-label="Resource note" maxLength={LIMITS.text} />
           <button disabled={busy}>Add resource</button>
         </form>
-      )}
+      )}</>}
       {error && <p role="alert" className="warn">{error}</p>}
     </Dialog>
   );

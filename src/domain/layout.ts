@@ -1,4 +1,4 @@
-import { LIMITS, type RoadmapNode } from './model';
+import { LIMITS, type Note, type RoadmapNode } from './model';
 
 /**
  * Free layout geometry. Everything here is in grid cells (GRID px each) and uses fixed card sizes, so
@@ -8,6 +8,7 @@ export const GRID = 10;
 export const CW = 94; // canvas width in cells (940px); it never grows sideways
 export const CH = 60; // minimum canvas height in cells (600px); it grows downwards with the content
 export const PW = 20, PH = 5; // parent card (taller than a sub-node)
+export const NW = 24, NH = 8; // note card (text is cut with an ellipsis when longer)
 export const SH = 4; // sub-node card height; its width depends on the titles (see subWidth)
 export const SW_MIN = 8, SW_MAX = 30; // titles longer than this are cut with an ellipsis
 const BOTTOM = 6; // free space kept below the lowest card
@@ -115,23 +116,24 @@ export function clampGroup(p: Pos, offs: Record<string, Pos>, SW: number = SW_MA
 /** Canvas height in pixels: at least the minimum, otherwise down to the lowest card plus some room. */
 export function canvasHeight(r: Resolved): number {
   let low = 0;
-  for (const b of [...Object.values(r.parents), ...Object.values(r.subs)]) low = Math.max(low, b.y + b.h);
+  for (const b of [...Object.values(r.parents), ...Object.values(r.subs), ...Object.values(r.notes)]) low = Math.max(low, b.y + b.h);
   return Math.max(CH, low + BOTTOM) * GRID;
 }
 
 export type Resolved = {
   parents: Record<string, Box>;
   subs: Record<string, Box>;
-  pos: Record<string, Pos>; // effective parent positions
+  notes: Record<string, Box>;
+  pos: Record<string, Pos>; // effective positions of parents and notes
   off: Record<string, Pos>; // effective sub-node offsets
 };
 
 /** Final boxes for drawing, or null when the roadmap has no free layout. A draft overrides saved values. */
-export function resolve(nodes: RoadmapNode[], draft?: Layout | null): Resolved | null {
-  const out: Resolved = { parents: dict(), subs: dict(), pos: dict(), off: dict() };
+export function resolve(nodes: RoadmapNode[], draft?: Layout | null, notes: Note[] = []): Resolved | null {
+  const out: Resolved = { parents: dict(), subs: dict(), notes: dict(), pos: dict(), off: dict() };
   // Cards and drags are keyed by id: a file that reuses an id can't be laid out freely (ordered view instead).
   const ids = new Set<string>();
-  for (const n of nodes) for (const id of [n.id, ...n.children.map((c) => c.id)]) { if (ids.has(id)) return null; ids.add(id); }
+  for (const id of [...notes.map((x) => x.id), ...nodes.flatMap((n) => [n.id, ...n.children.map((c) => c.id)])]) { if (ids.has(id)) return null; ids.add(id); }
   for (const n of nodes) {
     const raw = own(draft?.pos, n.id) ?? (n.x !== undefined && n.y !== undefined ? { x: n.x, y: n.y } : null);
     if (!raw) return null;
@@ -146,7 +148,21 @@ export function resolve(nodes: RoadmapNode[], draft?: Layout | null): Resolved |
       out.subs[c.id] = { x: p.x + offs[c.id].x, y: p.y + offs[c.id].y, w: sw, h: SH };
     }
   }
-  return nodes.length ? out : null;
+  if (!nodes.length) return null;
+  // Notes: a saved or dragged position, clamped into the canvas; the others wait in rows below everything else.
+  let low = 0;
+  for (const b of [...Object.values(out.parents), ...Object.values(out.subs)]) low = Math.max(low, b.y + b.h);
+  const perRow = Math.max(1, Math.floor((CW - 4 + 2) / (NW + 2)));
+  let k = 0;
+  for (const note of notes) {
+    const saved = own(draft?.pos, note.id) ?? (note.x !== undefined && note.y !== undefined ? { x: note.x, y: note.y } : null);
+    const at = saved ?? { x: 2 + (k % perRow) * (NW + 2), y: low + 2 + Math.floor(k / perRow) * (NH + 2) };
+    if (!saved) k++;
+    const p = { x: between(at.x, 0, CW - NW), y: between(at.y, 0, LIMITS.cells - NH) };
+    out.pos[note.id] = p;
+    out.notes[note.id] = { ...p, w: NW, h: NH };
+  }
+  return out;
 }
 
 /**

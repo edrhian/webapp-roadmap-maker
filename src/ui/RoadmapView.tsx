@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { deleteRoadmap, editRoadmap } from '../data/db';
-import { addNodeAfter, addSubNode, canMove, findItem, moveItem, parseTags, resetLayout, setLayout, updateItem } from '../domain/logic';
-import { CW, GRID, SH, arrange, own, clampGroup, offsetsOf, positioned, resolve, subWidth, type Layout } from '../domain/layout';
-import { LIMITS, newItem, type Item, type Roadmap, type Status } from '../domain/model';
+import { addNodeAfter, addNote, addSubNode, canMove, findItem, moveItem, parseTags, resetLayout, setLayout, updateItem } from '../domain/logic';
+import { CW, GRID, NH, NW, SH, arrange, own, clampGroup, offsetsOf, positioned, resolve, subWidth, type Layout } from '../domain/layout';
+import { LIMITS, newHeader, newItem, newNote, type Item, type Note, type Roadmap, type Status } from '../domain/model';
 import { Progress, download, report, slug } from './common';
 import { ItemPanel } from './ItemPanel';
+import { NotePanel } from './NotePanel';
 import { Tags } from './common';
 import { FreeCanvas } from './FreeCanvas';
 import { NodeCard, type AddKind } from './NodeCard';
@@ -45,10 +46,22 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
     if (adding.current) return false;
     adding.current = true;
     try {
-      const fresh = newItem(kind === 'node' ? 'New node' : 'New sub-node');
-      const saved = await edit((r) => (kind === 'node' ? addNodeAfter(r, targetId, fresh) : addSubNode(r, targetId, { ...fresh, children: [] })));
+      const fresh = kind === 'header' ? newHeader('New header') : newItem(kind === 'node' ? 'New node' : 'New sub-node');
+      const saved = await edit((r) => (kind === 'sub' ? addSubNode(r, targetId, { ...fresh, children: [] }) : addNodeAfter(r, targetId, fresh)));
       if (saved) { setJustAdded(fresh.id); setSelected(fresh.id); }
       return saved;
+    } finally {
+      adding.current = false;
+    }
+  }
+
+  /** Adds an empty note and opens it for typing. */
+  async function addNewNote() {
+    if (adding.current) return;
+    adding.current = true;
+    try {
+      const fresh = newNote('New note');
+      if (await edit((r) => addNote(r, fresh))) { setJustAdded(fresh.id); setSelected(fresh.id); }
     } finally {
       adding.current = false;
     }
@@ -57,7 +70,7 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
   // ---- Layout: automatic by default; once a card is dragged, every node gets a grid position ----
   const wide = useWide();
   const [draft, setDraft] = useState<Layout | null>(null); // while dragging, until the save shows up
-  const layout = wide ? resolve(roadmap.nodes, draft) : null;
+  const layout = wide ? resolve(roadmap.nodes, draft, roadmap.notes) : null;
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
   const suppressClick = useRef(false);
@@ -66,7 +79,7 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
   const stopDrag = useRef<(() => void) | null>(null);
   useEffect(() => () => stopDrag.current?.(), [editing, wide]); // also when the screen gets too narrow for the free layout
 
-  function grab(id: string, kind: 'parent' | 'sub', e: React.PointerEvent) {
+  function grab(id: string, kind: 'parent' | 'sub' | 'note', e: React.PointerEvent) {
     if (e.button !== 0 || (e.target as Element).closest('.quick')) return;
     if (stopDrag.current || draft) { // no drag now, but a swipe over a card still must not open its panel
       const x0 = e.pageX, y0 = e.pageY;
@@ -93,7 +106,7 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
         active = true;
         suppressClick.current = true;
         const cur = layoutRef.current;
-        if (cur) from = (kind === 'parent' ? own(cur.pos, id) : own(cur.off, id)) ?? null;
+        if (cur) from = (kind === 'sub' ? own(cur.off, id) : own(cur.pos, id)) ?? null;
         else {
           // First drag: arrange all groups compactly inside the canvas, then move this one.
           firstPos = arrange(roadmap.nodes);
@@ -106,6 +119,11 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
         const n = roadmap.nodes.find((x) => x.id === id)!;
         const p = clampGroup({ x: from.x + dx, y: from.y + dy }, offsetsOf(n), subWidth(n));
         last = { pos: { ...(firstPos ?? {}), [id]: p }, off: {} };
+      } else if (kind === 'note') {
+        const p = { x: Math.min(CW - NW, Math.max(0, from.x + dx)), y: Math.min(LIMITS.cells - NH, Math.max(0, from.y + dy)) };
+        // Every note's current spot is saved with it, so notes still waiting for a place don't shift afterwards.
+        const spots = Object.fromEntries(roadmap.notes.flatMap((n) => { const s = own(layoutRef.current?.pos, n.id); return s ? [[n.id, s]] : []; }));
+        last = { pos: { ...spots, [id]: p }, off: {} };
       } else {
         const owner = roadmap.nodes.find((x) => x.children.some((c) => c.id === id))!;
         const at = own(layoutRef.current?.pos, owner.id);
@@ -151,6 +169,15 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
       onStatus={(status: Status) => void edit((r) => updateItem(r, i.id, { status }))} />
   );
 
+  const noteCard = (n: Note) => (
+    <div className={editing && wide && layout ? 'slot grab' : 'slot'} onPointerDown={editing && wide && layout ? (e) => grab(n.id, 'note', e) : undefined}>
+      <button className="note" title={n.text} onClick={() => { if (!adding.current && !suppressClick.current) setSelected(n.id); }}>
+        <span className="name">{n.text}</span>
+      </button>
+    </div>
+  );
+  const note = selected ? roadmap.notes.find((n) => n.id === selected) : undefined;
+
   function remove() {
     if (!confirm(`Delete "${roadmap.title}" and its progress?`)) return;
     location.hash = '#/';
@@ -162,6 +189,7 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
       <div className="toolbar">
         <a className="button" href="#/">← All roadmaps</a>
         <button onClick={() => setEditing(!editing)} aria-pressed={editing}>{editing ? 'Finish editing' : 'Edit roadmap'}</button>
+        {editing && <button disabled={roadmap.notes.length >= LIMITS.notes} onClick={() => void addNewNote()}>+ Add note</button>}
         {editing && positioned(roadmap.nodes) && <button onClick={() => { void edit(resetLayout); }}>Reset layout</button>}
         <button onClick={() => download([roadmap], `${slug(roadmap.title)}.roadmap.json`)}>Export</button>
         <button className="danger end" onClick={remove}>Delete roadmap</button>
@@ -184,9 +212,9 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
       <Progress roadmap={roadmap} />
 
       {editing && wide && roadmap.nodes.length > 0 && (
-        <p className="hint">Drag nodes and sub-nodes to place them on the grid; sub-nodes move with their parent. Choose a node to set its sub-node side and columns. “Reset layout” returns to the automatic layout. ↑ ↓ change the order.</p>
+        <p className="hint">Drag nodes, sub-nodes and notes to place them on the grid; sub-nodes move with their parent. Headers sit on the path like nodes; notes stay off it. Choose a node to set its sub-node side and columns. “Reset layout” returns to the automatic layout. ↑ ↓ change the order.</p>
       )}
-      {layout ? <FreeCanvas nodes={roadmap.nodes} layout={layout} editing={editing} card={card} /> : (
+      {layout ? <FreeCanvas nodes={roadmap.nodes} notes={roadmap.notes} layout={layout} editing={editing} card={card} noteCard={noteCard} /> : (
       <ol className="path">
         {roadmap.nodes.map((n) => (
           <li key={n.id} data-node-id={n.id} className={n.children.length ? 'has-children' : ''}>
@@ -202,11 +230,18 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
         ))}
       </ol>
       )}
+      {!layout && roadmap.notes.length > 0 && (
+        <section className="notes">
+          <h2>Notes</h2>
+          <ul>{roadmap.notes.map((n) => <li key={n.id}>{noteCard(n)}</li>)}</ul>
+        </section>
+      )}
       {editing && !roadmap.nodes.length && (
         <p><button className="primary" onClick={() => void add('node', '')}>+ Add node</button></p>
       )}
       {!roadmap.nodes.length && !editing && <p>This roadmap is empty. Choose “Edit roadmap”, then “+ Add node”.</p>}
 
+      {note && <NotePanel key={note.id} note={note} edit={edit} onClose={() => setSelected(null)} roadmapEditing={editing} fresh={justAdded === note.id} />}
       {item && (
         <ItemPanel key={item.id} item={item} edit={edit} onClose={() => setSelected(null)}
           roadmapEditing={editing} startEditing={justAdded === item.id}

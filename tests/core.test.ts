@@ -1,8 +1,8 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { newItem, newRoadmap, roadmapSchema, safeUrl, LIMITS, type Status } from '../src/domain/model';
-import { CG, CH, CW, GAP, PW, PH, RG, SH, SW_MAX as SW, SW_MIN, arrange, canvasHeight, edges, positioned, resolve, slotOffset, subWidth } from '../src/domain/layout';
-import { addNodeAfter, allTags, resetLayout, setLayout, setSubLayout, canMove, hasTags, moveItem, addSubNode, parseTags, progress } from '../src/domain/logic';
+import { isHeader, newHeader, newItem, newNote, newRoadmap, roadmapSchema, safeUrl, LIMITS, type Status } from '../src/domain/model';
+import { CG, CH, CW, GAP, NH, NW, PW, PH, RG, SH, SW_MAX as SW, SW_MIN, arrange, canvasHeight, edges, positioned, resolve, slotOffset, subWidth } from '../src/domain/layout';
+import { addNodeAfter, addNote, allTags, removeNote, updateNote, resetLayout, setLayout, setSubLayout, canMove, hasTags, moveItem, addSubNode, parseTags, progress } from '../src/domain/logic';
 import { exportJson, exportParts, checkSelection, mergeFiles, missingParts, parseBundle, rawJson, parseImport, resetProgress, restorableBytes } from '../src/domain/transfer';
 import { sampleRoadmap } from '../src/data/sample';
 import { LibraryChangedError, UNCOMPARABLE, canStore, db, deleteDamaged, planImport, editRoadmap, importRoadmaps, listRoadmaps, saveRoadmap, snapshotMatches } from '../src/data/db';
@@ -362,13 +362,13 @@ describe('tags and schema v2', () => {
   it('migrates a v1 roadmap (no tags) to v2 with an empty tag list', () => {
     const { schemaVersion: _v, tags: _t, ...v2 } = newRoadmap('old');
     const parsed = roadmapSchema.parse({ ...v2, schemaVersion: 1 });
-    expect(parsed.schemaVersion).toBe(2);
+    expect(parsed.schemaVersion).toBe(3);
     expect(parsed.tags).toEqual([]);
     // An old backup file: same bundle, but roadmaps without tags at version 1.
     const file = JSON.parse(exportJson([newRoadmap('old file')]));
     file.roadmaps = file.roadmaps.map(({ tags: _x, ...rest }: Record<string, unknown>) => ({ ...rest, schemaVersion: 1 }));
     const [imported] = parseImport(JSON.stringify(file));
-    expect([imported.title, imported.schemaVersion, imported.tags]).toEqual(['old file', 2, []]);
+    expect([imported.title, imported.schemaVersion, imported.tags]).toEqual(['old file', 3, []]);
   });
   it('ignores a stray tags key in a v1 payload, as the old reader did', () => {
     const { tags: _t, ...rest } = newRoadmap('odd');
@@ -378,7 +378,7 @@ describe('tags and schema v2', () => {
   });
   it('rejects unknown versions, too many, too long, duplicate and control-character tags', () => {
     const base = newRoadmap('t');
-    expect(roadmapSchema.safeParse({ ...base, schemaVersion: 3 }).success).toBe(false);
+    expect(roadmapSchema.safeParse({ ...base, schemaVersion: 4 }).success).toBe(false);
     expect(roadmapSchema.safeParse({ ...base, tags: Array.from({ length: LIMITS.tags + 1 }, (_, i) => `t${i}`) }).success).toBe(false);
     expect(roadmapSchema.safeParse({ ...base, tags: ['x'.repeat(LIMITS.tag + 1)] }).success).toBe(false);
     expect(roadmapSchema.safeParse({ ...base, tags: ['Web', 'web'] }).success).toBe(false);
@@ -392,7 +392,7 @@ describe('tags and schema v2', () => {
     const { tags: _t, ...old } = newRoadmap('stored v1');
     await db.roadmaps.put({ ...old, schemaVersion: 1 } as never);
     const { valid, damaged } = await listRoadmaps();
-    expect([valid.length, damaged.length, valid[0].schemaVersion, valid[0].tags]).toEqual([1, 0, 2, []]);
+    expect([valid.length, damaged.length, valid[0].schemaVersion, valid[0].tags]).toEqual([1, 0, 3, []]);
     await db.roadmaps.clear();
   });
   it('keeps every stored tag exactly through the editor (join, then parse)', () => {
@@ -419,10 +419,10 @@ describe('tags and schema v2', () => {
     expect(parseImport(exportJson([r]))[0].tags).toEqual([]);
     expect(exportJson([{ ...r, tags: ['x'] }])).toContain('"tags"');
   });
-  it('exports v2 and round-trips tags', () => {
+  it('exports v3 and round-trips tags', () => {
     const r = { ...newRoadmap('rt'), tags: ['one', 'two'] };
     expect(parseImport(exportJson([r]))[0].tags).toEqual(['one', 'two']);
-    expect(JSON.parse(exportJson([r])).roadmaps[0].schemaVersion).toBe(2);
+    expect(JSON.parse(exportJson([r])).roadmaps[0].schemaVersion).toBe(3);
   });
 });
 
@@ -616,5 +616,82 @@ describe('free layout', () => {
     for (const [key, value] of [['x', LIMITS.cells + 1], ['x', 1.5], ['x', -1], ['side', 'diagonal'], ['cols', 5], ['cols', 0]] as const)
       expect(() => parseImport(edit((n) => { n[key] = value; }))).toThrow();
     expect(() => parseImport(edit((n) => { n.children[0].dx = LIMITS.offset + 1; }))).toThrow();
+  });
+});
+
+describe('headers and notes', () => {
+  const base = () => {
+    const r = newRoadmap('r');
+    r.nodes = [newItem('a'), newItem('b')];
+    return r;
+  };
+
+  it('headers sit on the path, carry no status and are left out of progress', () => {
+    const r = base();
+    const h = newHeader('Part 2');
+    const withH = addNodeAfter(r, r.nodes[0].id, h);
+    expect(withH.nodes.map((n) => n.title)).toEqual(['a', 'Part 2', 'b']);
+    expect(isHeader(withH.nodes[1])).toBe(true);
+    expect(progress(withH).total).toBe(2);
+    expect(progress({ ...withH, nodes: withH.nodes.map((n) => (isHeader(n) ? n : { ...n, status: 'done' as const })) }).percent).toBe(100);
+    expect(canMove(withH, h.id)).toEqual({ up: true, down: true });
+    expect(moveItem(withH, h.id, -1).nodes.map((n) => n.title)).toEqual(['Part 2', 'a', 'b']);
+    expect(() => addSubNode(withH, h.id, { ...newItem('s'), children: [] })).toThrow(/header/);
+  });
+
+  it('sanitises headers read from files: no status, description, resources or sub-nodes', () => {
+    const r = base();
+    const dirty = { ...r, nodes: [{ ...newHeader('H'), description: 'x', status: 'done', resources: [{ id: 'r1', label: 'l' }], side: 'left', cols: 3, children: [{ ...newItem('c'), children: [] }] }] };
+    const [h] = roadmapSchema.parse(dirty).nodes;
+    expect([h.kind, h.description, h.status, h.resources, h.children, h.side, h.cols]).toEqual(['header', '', 'unstarted', [], [], undefined, undefined]);
+  });
+
+  it('adds, edits and removes notes within the limit', () => {
+    const r = base();
+    const n = newNote('first');
+    const one = addNote(r, n);
+    expect(one.notes).toHaveLength(1);
+    expect(updateNote(one, n.id, 'changed').notes[0].text).toBe('changed');
+    expect(() => updateNote(one, 'gone', 'x')).toThrow(/no longer/);
+    expect(removeNote(one, n.id).notes).toEqual([]);
+    const full = { ...r, notes: Array.from({ length: LIMITS.notes }, () => newNote('n')) };
+    expect(() => addNote(full, newNote('n'))).toThrow(/at most/);
+    expect(roadmapSchema.safeParse({ ...r, notes: [{ id: 'a', text: '   ' }] }).success).toBe(false);
+    expect(roadmapSchema.safeParse({ ...r, notes: [{ id: 'a', text: 'x'.repeat(LIMITS.note + 1) }] }).success).toBe(false);
+  });
+
+  it('reads v2 files as v3 and ignores a notes key in them', () => {
+    const r = base();
+    const v2 = roadmapSchema.parse({ ...r, schemaVersion: 2, notes: [{ id: 'z', text: 'ignored' }] });
+    expect([v2.schemaVersion, v2.notes]).toEqual([3, []]);
+    expect(roadmapSchema.parse({ ...r, notes: [{ id: 'z', text: 'kept' }] }).notes).toHaveLength(1);
+    expect(JSON.parse(exportJson([r])).roadmaps[0].notes).toBeUndefined(); // empty notes aren't exported
+  });
+
+  it('places notes: saved spots are clamped, unsaved ones wait below the cards, and they grow the canvas', () => {
+    let r = { ...base(), notes: [newNote('one'), newNote('two'), newNote('three')] };
+    r = setLayout(r, { pos: { [r.nodes[0].id]: { x: 10, y: 10 }, [r.nodes[1].id]: { x: 50, y: 10 }, [r.notes[0].id]: { x: 500, y: 20 } }, off: {} });
+    const res = resolve(r.nodes, null, r.notes)!;
+    expect(res.notes[r.notes[0].id]).toEqual({ x: CW - NW, y: 20, w: NW, h: NH }); // clamped sideways
+    const [two, three] = [res.notes[r.notes[1].id], res.notes[r.notes[2].id]];
+    expect(two.y).toBeGreaterThan(10 + PH);
+    expect(three.x).toBeGreaterThan(two.x);
+    expect(canvasHeight(res)).toBeGreaterThanOrEqual((two.y + NH) * 10);
+    // dragging one saves the spots of all of them, so the others stay put
+    const spots = Object.fromEntries(r.notes.map((n) => [n.id, res.pos[n.id]]));
+    const saved = setLayout(r, { pos: { ...spots, [r.notes[2].id]: { x: 3, y: 70 } }, off: {} });
+    expect(saved.notes.every((n) => n.x !== undefined && n.y !== undefined)).toBe(true);
+    expect(resolve(saved.nodes, null, saved.notes)!.notes[r.notes[1].id]).toMatchObject({ x: two.x, y: two.y });
+    // a note can't reuse a node's id, and Reset layout forgets note positions
+    expect(resolve(saved.nodes, null, [{ ...saved.notes[0], id: saved.nodes[0].id }])).toBeNull();
+    expect(resetLayout(saved).notes.every((n) => n.x === undefined && n.y === undefined)).toBe(true);
+  });
+
+  it('headers take part in the free layout like nodes', () => {
+    const r = addNodeAfter(base(), '', newHeader('H'));
+    const placed = setLayout(r, { pos: Object.fromEntries(r.nodes.map((n, i) => [n.id, { x: 5 + i * 30, y: 10 }])), off: {} });
+    const res = resolve(placed.nodes)!;
+    expect(res.parents[placed.nodes[2].id]).toMatchObject({ w: PW, h: PH });
+    expect(edges(placed.nodes, res).filter((e) => e.kind === 'chain')).toHaveLength(2);
   });
 });

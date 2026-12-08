@@ -1,10 +1,10 @@
 import { positioned, offsetsOf, own, relBounds, subWidth, type Layout, type Side } from './layout';
-import { LIMITS, type Item, type Roadmap, type RoadmapNode, type SubNode } from './model';
+import { LIMITS, isHeader, type Item, type Note, type Roadmap, type RoadmapNode, type SubNode } from './model';
 
 export const allItems = (r: Roadmap): Item[] => r.nodes.flatMap((n) => [n, ...n.children]);
 
 export function progress(r: Roadmap) {
-  const items = allItems(r);
+  const items = allItems(r).filter((i) => !isHeader(i)); // headers carry no status
   const done = items.filter((i) => i.status === 'done').length;
   const skipped = items.filter((i) => i.status === 'skipped').length;
   const counted = items.length - skipped;
@@ -80,6 +80,7 @@ export function addNodeAfter(r: Roadmap, afterId: string, node: RoadmapNode): Ro
 export function addSubNode(r: Roadmap, targetId: string, sub: SubNode): Roadmap {
   const parent = r.nodes.find((n) => n.id === targetId || n.children.some((c) => c.id === targetId));
   if (!parent) throw new Error('This item no longer exists.');
+  if (isHeader(parent)) throw new Error('A header can’t have sub-nodes.');
   if (parent.children.length >= LIMITS.children) throw new Error(`A node can have at most ${LIMITS.children} sub-nodes.`);
   const children = [...parent.children];
   const i = parent.id === targetId ? children.length - 1 : children.findIndex((c) => c.id === targetId);
@@ -113,11 +114,28 @@ export function allTags(roadmaps: Roadmap[]): string[] {
 /** True when the roadmap has every one of `wanted` (case-insensitive). */
 export const hasTags = (r: Roadmap, wanted: string[]) => wanted.every((w) => r.tags.some((t) => t.toLowerCase() === w.toLowerCase()));
 
+/** Appends a note (it has no place on the path). */
+export function addNote(r: Roadmap, note: Note): Roadmap {
+  if (r.notes.length >= LIMITS.notes) throw new Error(`A roadmap can have at most ${LIMITS.notes} notes.`);
+  return { ...r, notes: [...r.notes, note] };
+}
+
+export function updateNote(r: Roadmap, id: string, text: string): Roadmap {
+  if (!r.notes.some((n) => n.id === id)) throw new Error('This note no longer exists.');
+  return { ...r, notes: r.notes.map((n) => (n.id === id ? { ...n, text } : n)) };
+}
+
+export const removeNote = (r: Roadmap, id: string): Roadmap => ({ ...r, notes: r.notes.filter((n) => n.id !== id) });
+
 /** Saves a drag: parent positions and sub-node offsets, for the ids that still exist (stale ids are ignored). */
 export function setLayout(r: Roadmap, layout: Layout): Roadmap {
   const cell = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(v)));
   return {
     ...r,
+    notes: r.notes.map((n) => {
+      const p = own(layout.pos, n.id);
+      return p ? { ...n, x: cell(p.x, 0, LIMITS.cells), y: cell(p.y, 0, LIMITS.cells) } : n;
+    }),
     nodes: r.nodes.map((n) => {
       const p = own(layout.pos, n.id);
       return {
@@ -153,6 +171,7 @@ export function setSubLayout(r: Roadmap, id: string, choice: { side?: Side; cols
 export function resetLayout(r: Roadmap): Roadmap {
   return {
     ...r,
+    notes: r.notes.map(({ x: _x, y: _y, ...n }) => n),
     nodes: r.nodes.map(({ x: _x, y: _y, side: _s, cols: _c, ...n }) => ({ ...n, children: n.children.map(({ dx: _dx, dy: _dy, ...c }) => c) })),
   };
 }

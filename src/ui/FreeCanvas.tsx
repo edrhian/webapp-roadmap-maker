@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { CW, GRID, canvasHeight, edges, type Box, type Resolved } from '../domain/layout';
-import type { Item, RoadmapNode } from '../domain/model';
+import type { Item, Note, RoadmapNode } from '../domain/model';
 
 const place = (b: Box) => ({ left: b.x * GRID, top: b.y * GRID, width: b.w * GRID, height: b.h * GRID });
 
@@ -8,11 +8,13 @@ const place = (b: Box) => ({ left: b.x * GRID, top: b.y * GRID, width: b.w * GRI
  * The free layout: a canvas of fixed width whose height grows with the content. Every card has a fixed size and a grid position, and every link is
  * an SVG line computed from those boxes (see domain/layout.ts); nothing here is measured from the DOM.
  */
-export function FreeCanvas({ nodes, layout, editing, card }: {
+export function FreeCanvas({ nodes, notes, layout, editing, card, noteCard }: {
   nodes: RoadmapNode[];
+  notes: Note[];
   layout: Resolved;
   editing: boolean;
   card: (item: Item, kind: 'parent' | 'sub') => ReactNode;
+  noteCard: (note: Note) => ReactNode;
 }) {
   const height = canvasHeight(layout);
   return (
@@ -26,6 +28,7 @@ export function FreeCanvas({ nodes, layout, editing, card }: {
           {n.children.map((c) => <div key={c.id} className="cell" style={place(layout.subs[c.id])}>{card(c, 'sub')}</div>)}
         </div>
       ))}
+      {notes.map((n) => <div key={n.id} className="cell" style={place(layout.notes[n.id])}>{noteCard(n)}</div>)}
     </div>
   );
 }
