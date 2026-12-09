@@ -102,7 +102,13 @@ export function ResourceCards({ item, editing, busy, change, once, track, forget
               {editing && editingId !== id && (
                 <div className="actions">
                   <button disabled={busy || !!editingId} onClick={() => setOpened(r)}>Edit</button>
-                  <button disabled={busy || !!editingId} onClick={() => void change((cur) => ({ resources: cur.resources.filter((x) => x.id !== id) }))}>Remove</button>
+                  <button disabled={busy || !!editingId} onClick={() => void change((cur) => {
+                    const now = cur.resources.find((x) => x.id === id);
+                    if (now && (now.label !== r.label || now.url !== r.url || now.note !== r.note)) {
+                      throw new Error('This resource was changed elsewhere (another tab?). Check the new values, then remove it again if you still want to.');
+                    }
+                    return { resources: cur.resources.filter((x) => x.id !== id) };
+                  })}>Remove</button>
                 </div>
               )}
             </article>
