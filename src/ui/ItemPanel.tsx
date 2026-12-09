@@ -30,12 +30,16 @@ export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEdit
   const selectedOnce = useRef(false); // select a new item's placeholder title on first focus only
   const unsaved = useRef(new Set<HTMLFormElement>());
   const touch = (e: FormEvent<HTMLFormElement>) => unsaved.current.add(e.currentTarget);
-  const discardOk = () => ![...unsaved.current].some((f) => f.isConnected) || confirm('Discard unsaved changes?');
+  const noteForm = useRef<HTMLFormElement>(null);
+  // `titleOnly` ignores the note form: it stays open while title editing is toggled, so it isn't discarded by that.
+  const discardOk = (titleOnly = false) =>
+    ![...unsaved.current].some((f) => f.isConnected && !(titleOnly && f === noteForm.current)) || confirm('Discard unsaved changes?');
   // A pending save/add finishes first, so its completion can't act on a panel the user has since left.
   const close = () => { if (!saving.current && discardOk()) onClose(); };
   const toggleEditing = () => {
-    if (saving.current || (editing && !discardOk())) return;
-    unsaved.current.clear(); setError(''); setEditing(!editing);
+    if (saving.current || (editing && !discardOk(true))) return;
+    unsaved.current = new Set([...unsaved.current].filter((f) => f === noteForm.current)); // keep only the note form's entry
+    setError(''); setEditing(!editing);
   };
   const header = isHeader(item); // title only: no status, description, resources or sub-nodes
   const [busy, setBusy] = useState(false); // forms are read-only meanwhile, so no draft can be lost
@@ -77,7 +81,7 @@ export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEdit
     void submitOnce(header ? { title } : { title, description: String(f.get('description')) }, () => {
       unsaved.current.delete(form);
       // Leaving edit mode would discard anything still typed into the resource form.
-      if (![...unsaved.current].some((x) => x.isConnected)) setEditing(false);
+      if (![...unsaved.current].some((x) => x.isConnected && x !== noteForm.current)) setEditing(false);
     });
   }
 
@@ -144,7 +148,7 @@ export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEdit
             </label>
             <small>Sub-nodes sit to the right of the node, filling each row from left to right, then down.</small>
           </fieldset>
-          <form className="stack" onSubmit={saveNote} onInput={touch}>
+          <form ref={noteForm} className="stack" onSubmit={saveNote} onInput={touch}>
             <label>Note (shown on the left of this node)
               <textarea readOnly={busy} name="note" rows={3} maxLength={LIMITS.note} defaultValue={(item as RoadmapNode).note ?? ''} />
             </label>
@@ -152,6 +156,12 @@ export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEdit
           </form>
           {(item as RoadmapNode).children.length > 1 && <SubNodeOrder node={item as RoadmapNode} edit={edit} disabled={busy} />}
         </>
+      )}
+      {!roadmapEditing && !header && (item as RoadmapNode).note && (
+        <section>
+          <h3>Note</h3>
+          <p className="notetext">{(item as RoadmapNode).note}</p>
+        </section>
       )}
       {!header && <fieldset className="status">
         <legend>Status</legend>

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { isHeader, newHeader, newItem, newRoadmap, roadmapSchema, safeUrl, LIMITS, type Status } from '../src/domain/model';
 import { addNodeAfter, allTags, canMove, hasTags, moveItem, addSubNode, parseTags, progress, reorderSubNodes, setCols, setNote } from '../src/domain/logic';
 import { exportJson, exportParts, checkSelection, mergeFiles, missingParts, parseBundle, rawJson, parseImport, resetProgress, restorableBytes } from '../src/domain/transfer';
+import { V3_MAX_NODES, V3_MAX_NOTES } from '../src/domain/migrate';
 import { sampleRoadmap } from '../src/data/sample';
 import { LibraryChangedError, UNCOMPARABLE, canStore, db, deleteDamaged, planImport, editRoadmap, importRoadmaps, listRoadmaps, saveRoadmap, snapshotMatches } from '../src/data/db';
 
@@ -544,5 +545,17 @@ describe('linear layout (schema v4)', () => {
     r.nodes[0] = { ...r.nodes[0], note: 'hello', cols: 3 };
     const [back] = parseImport(exportJson([r]));
     expect([back.nodes[0].note, back.nodes[0].cols]).toEqual(['hello', 3]);
+  });
+
+  it('ignores a legacy node `note`, and does no note work for oversized v3 inputs', () => {
+    expect([V3_MAX_NODES, V3_MAX_NOTES]).toEqual([LIMITS.nodes, 50]); // kept in step with the schema limits
+    const r = base();
+    const legacy = roadmapSchema.parse({ ...r, schemaVersion: 3, nodes: r.nodes.map((n) => ({ ...n, note: { not: 'text' } })) });
+    expect(legacy.nodes.every((n) => n.note === undefined)).toBe(true);
+    const many = Array.from({ length: V3_MAX_NODES + 1 }, () => newItem('n'));
+    expect(roadmapSchema.safeParse({ ...r, schemaVersion: 3, nodes: many, notes: [{ id: 'a', text: 't', x: 1, y: 1 }] }).success).toBe(false);
+    const notes = Array.from({ length: V3_MAX_NOTES + 1 }, (_, i) => ({ id: 'n' + i, text: 't' }));
+    expect(roadmapSchema.safeParse({ ...r, schemaVersion: 3, notes }).success).toBe(false);
+    expect(roadmapSchema.safeParse({ ...r, schemaVersion: 3, notes: notes.slice(0, V3_MAX_NOTES) }).success).toBe(true);
   });
 });
