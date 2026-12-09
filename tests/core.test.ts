@@ -477,6 +477,10 @@ describe('linear layout (schema v4)', () => {
     expect(titles(reorderSubNodes(r, r.nodes[0].id, b, 99))).toEqual(['1', '3', '2']);
     expect(titles(reorderSubNodes(r, r.nodes[0].id, b, -5))).toEqual(['2', '1', '3']);
     expect(() => reorderSubNodes(r, r.nodes[0].id, 'gone', 0)).toThrow(/no longer/);
+    // a move is refused when the order it was made against has changed since
+    expect(titles(reorderSubNodes(r, r.nodes[0].id, c, 0, [a, b, c]))).toEqual(['3', '1', '2']);
+    expect(() => reorderSubNodes(r, r.nodes[0].id, c, 0, [b, a, c])).toThrow(/changed elsewhere/);
+    expect(() => reorderSubNodes(r, r.nodes[0].id, c, 0, [a, b])).toThrow(/changed elsewhere/);
     expect(() => reorderSubNodes(r, 'gone', a, 0)).toThrow(/no longer/);
   });
 

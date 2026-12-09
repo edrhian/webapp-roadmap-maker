@@ -15,8 +15,8 @@ export function SubNodeOrder({ node, edit, disabled }: {
   const shown = draft ?? ids;
   useEffect(() => setDraft(null), [node]); // the saved order has arrived (or the node changed elsewhere)
 
-  const save = (childId: string, to: number) =>
-    void edit((r) => reorderSubNodes(r, node.id, childId, to)).then((ok) => { if (!ok) setDraft(null); });
+  const save = (childId: string, to: number, seen: string[]) =>
+    void edit((r) => reorderSubNodes(r, node.id, childId, to, seen)).then((ok) => { if (!ok) setDraft(null); });
 
   /** Where `id` would land if dropped at vertical position y: after every other row whose middle is above y. */
   function targetIndex(id: string, y: number) {
@@ -50,7 +50,7 @@ export function SubNodeOrder({ node, edit, disabled }: {
       if (ev.pointerId !== pointer) return;
       end();
       const to = targetIndex(id, ev.clientY);
-      if (to === ids.indexOf(id)) setDraft(null); else { setDraft(withAt(id, to)); save(id, to); }
+      if (to === ids.indexOf(id)) setDraft(null); else { setDraft(withAt(id, to)); save(id, to, ids); }
     };
     const cancel = (ev: PointerEvent) => { if (ev.pointerId === pointer) { end(); setDraft(null); } };
     stop.current = () => { end(); setDraft(null); };
@@ -64,7 +64,7 @@ export function SubNodeOrder({ node, edit, disabled }: {
     if (disabled || draft || to < 0 || to >= ids.length) return;
     e.preventDefault();
     setDraft(withAt(id, to));
-    save(id, to);
+    save(id, to, ids);
   }
 
   const byId = new Map(node.children.map((c) => [c.id, c]));
