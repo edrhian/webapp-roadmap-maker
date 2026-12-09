@@ -687,6 +687,15 @@ describe('headers and notes', () => {
     expect(resetLayout(saved).notes.every((n) => n.x === undefined && n.y === undefined)).toBe(true);
   });
 
+  it('a waiting note starts below every card and every saved note', () => {
+    let r = { ...base(), notes: [newNote('one'), newNote('two')] };
+    r = setLayout(r, { pos: { [r.nodes[0].id]: { x: 10, y: 10 }, [r.nodes[1].id]: { x: 50, y: 10 }, [r.notes[0].id]: { x: 2, y: 90 }, [r.notes[1].id]: { x: 30, y: 120 } }, off: {} });
+    const withNew = addNote(r, newNote('three'));
+    const res = resolve(withNew.nodes, null, withNew.notes)!;
+    const lowestSaved = Math.max(...r.notes.map((n) => res.notes[n.id].y + NH));
+    expect(res.notes[withNew.notes[2].id].y).toBeGreaterThanOrEqual(lowestSaved);
+  });
+
   it('unsaved notes skip slots that saved notes occupy', () => {
     let r = { ...base(), notes: [newNote('saved'), newNote('fresh')] };
     r = setLayout(r, { pos: { [r.nodes[0].id]: { x: 10, y: 10 }, [r.nodes[1].id]: { x: 50, y: 10 } }, off: {} });

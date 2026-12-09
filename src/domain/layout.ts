@@ -150,8 +150,6 @@ export function resolve(nodes: RoadmapNode[], draft?: Layout | null, notes: Note
   }
   if (!nodes.length) return null;
   // Notes: a saved or dragged position, clamped into the canvas; the others wait in rows below everything else.
-  let low = 0;
-  for (const b of [...Object.values(out.parents), ...Object.values(out.subs)]) low = Math.max(low, b.y + b.h);
   const perRow = Math.max(1, Math.floor((CW - 4 + 2) / (NW + 2)));
   const put = (id: string, at: Pos) => {
     const p = { x: between(at.x, 0, CW - NW), y: between(at.y, 0, LIMITS.cells - NH) };
@@ -166,6 +164,9 @@ export function resolve(nodes: RoadmapNode[], draft?: Layout | null, notes: Note
     return ![...Object.values(out.parents), ...Object.values(out.subs), ...Object.values(out.notes)]
       .some((b) => p.x < b.x + b.w && b.x < p.x + NW && p.y < b.y + b.h && b.y < p.y + NH);
   };
+  // Waiting notes start below everything, saved notes included, so a new one never lands above a placed one.
+  let low = 0;
+  for (const b of [...Object.values(out.parents), ...Object.values(out.subs), ...Object.values(out.notes)]) low = Math.max(low, b.y + b.h);
   let k = 0;
   for (const note of notes) {
     if (spot(note)) continue;
