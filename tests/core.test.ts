@@ -484,6 +484,17 @@ describe('linear layout (schema v4)', () => {
     expect(() => reorderSubNodes(r, 'gone', a, 0)).toThrow(/no longer/);
   });
 
+  it('rejects repeated resource ids on one item', () => {
+    const r = base();
+    const res = (id: string) => ({ id, label: 'l' });
+    expect(roadmapSchema.safeParse({ ...r, nodes: [{ ...r.nodes[0], resources: [res('a'), res('a')] }] }).success).toBe(false);
+    expect(roadmapSchema.safeParse({ ...r, nodes: [{ ...r.nodes[0], resources: [res('a'), res('b')] }] }).success).toBe(true);
+    // the same applies to a file: it is refused with a clear message
+    const file = JSON.parse(exportJson([r]));
+    file.roadmaps[0].nodes[0].resources = [res('a'), res('a')];
+    expect(() => parseImport(JSON.stringify(file))).toThrow(/Resource ids must be unique/);
+  });
+
   it('reorders any id list (resources too) and refuses a stale view of it', () => {
     const list = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     expect(reorderById(list, 'a', 2).map((x) => x.id)).toEqual(['b', 'c', 'a']);

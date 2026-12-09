@@ -59,7 +59,8 @@ const item = {
   id,
   title,
   description: text,
-  resources: z.array(resource).max(LIMITS.resources).default([]),
+  resources: z.array(resource).max(LIMITS.resources).default([])
+    .refine((list) => new Set(list.map((r) => r.id)).size === list.length, 'Resource ids must be unique.'), // edits and reordering go by id
   status: z.enum(['unstarted', 'done', 'skipped']).default('unstarted'),
 };
 

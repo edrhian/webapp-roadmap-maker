@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { reorderById } from '../domain/logic';
 import { LIMITS, newId, safeUrl, type Item, type Resource } from '../domain/model';
 import { ExternalLink } from './common';
@@ -47,10 +47,13 @@ function ResourceForm({ initial, submit, cancel, busy, track }: {
 
 /** Resources as cards. In edit mode: edit a card in place, remove it, or drag its 6-dot handle to reorder. */
 export function ResourceCards({ item, editing, busy, change, once, track, forget, fail }: Props) {
-  const [editingId, setEditingId] = useState<string | null>(null);
+  // The resource being edited, with the values the form was opened with (a save is refused if they changed since).
+  const [opened, setOpened] = useState<Resource | null>(null);
+  const byId = new Map(item.resources.map((r) => [r.id, r]));
+  const editingId = opened && byId.has(opened.id) ? opened.id : null; // gone elsewhere: back to the add form
+  useEffect(() => { if (opened && !byId.has(opened.id)) setOpened(null); }, [item.resources]); // eslint-disable-line react-hooks/exhaustive-deps
   const ids = item.resources.map((r) => r.id);
   const { shown, dragging, rowRef, grip } = useReorder(ids, (id, to, seen) => change((cur) => ({ resources: reorderById(cur.resources, id, to, seen) })), busy || !!editingId, item.resources);
-  const byId = new Map(item.resources.map((r) => [r.id, r]));
 
   function add(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -65,9 +68,13 @@ export function ResourceCards({ item, editing, busy, change, once, track, forget
     const v = readForm(form, fail);
     if (!v) return;
     void once(() => change((cur) => {
-      if (!cur.resources.some((x) => x.id === id)) throw new Error('This resource no longer exists.');
+      const now = cur.resources.find((x) => x.id === id);
+      if (!now) throw new Error('This resource no longer exists.');
+      if (opened && (now.label !== opened.label || now.url !== opened.url || now.note !== opened.note)) {
+        throw new Error('This resource was changed elsewhere (another tab?). Cancel, then open it again to see the new values.');
+      }
       return { resources: cur.resources.map((x) => (x.id === id ? { ...x, ...v } : x)) };
-    })).then((ok) => { if (ok) { forget(form); setEditingId(null); } });
+    })).then((ok) => { if (ok) { forget(form); setOpened(null); } });
   }
 
   return (
@@ -83,7 +90,7 @@ export function ResourceCards({ item, editing, busy, change, once, track, forget
               {editing && !editingId && <button {...grip(id, r.label)} />}
               {editingId === id ? (
                 <ResourceForm initial={r} submit={(e) => save(id, e)} busy={busy} track={track}
-                  cancel={() => { setEditingId(null); fail(''); }} />
+                  cancel={() => { setOpened(null); fail(''); }} />
               ) : (
                 <div className="body">
                   <strong>{r.url ? <ExternalLink href={r.url}>{r.label}</ExternalLink> : r.label}</strong>
@@ -92,7 +99,7 @@ export function ResourceCards({ item, editing, busy, change, once, track, forget
               )}
               {editing && editingId !== id && (
                 <div className="actions">
-                  <button disabled={busy || !!editingId} onClick={() => setEditingId(id)}>Edit</button>
+                  <button disabled={busy || !!editingId} onClick={() => setOpened(r)}>Edit</button>
                   <button disabled={busy || !!editingId} onClick={() => void change((cur) => ({ resources: cur.resources.filter((x) => x.id !== id) }))}>Remove</button>
                 </div>
               )}
@@ -100,7 +107,10 @@ export function ResourceCards({ item, editing, busy, change, once, track, forget
           );
         })}
       </div>
-      {editing && item.resources.length < LIMITS.resources && !editingId && <ResourceForm submit={add} busy={busy} track={track} />}
+      {/* Always mounted (hidden while a card is being edited), so a half-typed new resource is kept. */}
+      {editing && item.resources.length < LIMITS.resources && (
+        <div hidden={!!editingId}><ResourceForm submit={add} busy={busy} track={track} /></div>
+      )}
     </>
   );
 
