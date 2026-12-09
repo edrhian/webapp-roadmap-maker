@@ -132,20 +132,21 @@ export function setCols(r: Roadmap, id: string, cols: number): Roadmap {
 }
 
 /**
- * Moves sub-node `childId` of node `id` so it ends up at index `to` (clamped to the list). With `seen`, the order
- * the user was looking at, the move is refused if the stored order has changed since (the target index would
- * mean something else).
+ * Moves the entry `id` of `list` so it ends up at index `to` (clamped to the list). With `seen`, the order the user
+ * was looking at, the move is refused if the list has changed since (the target index would mean something else).
  */
-export function reorderSubNodes(r: Roadmap, id: string, childId: string, to: number, seen?: string[]): Roadmap {
-  return onNode(r, id, (n) => {
-    if (seen && (seen.length !== n.children.length || seen.some((x, i) => x !== n.children[i].id))) {
-      throw new Error('This node’s sub-nodes were changed elsewhere (another tab?). Close the panel and open it again to see the new order.');
-    }
-    const from = n.children.findIndex((c) => c.id === childId);
-    if (from < 0) throw new Error('This sub-node no longer exists.');
-    const children = [...n.children];
-    const [moved] = children.splice(from, 1);
-    children.splice(Math.min(children.length, Math.max(0, Math.trunc(to) || 0)), 0, moved);
-    return { ...n, children };
-  });
+export function reorderById<T extends { id: string }>(list: T[], id: string, to: number, seen?: string[]): T[] {
+  if (seen && (seen.length !== list.length || seen.some((x, i) => x !== list[i].id))) {
+    throw new Error('This list was changed elsewhere (another tab?). Close the panel and open it again to see the new order.');
+  }
+  const from = list.findIndex((x) => x.id === id);
+  if (from < 0) throw new Error('This item no longer exists.');
+  const next = [...list];
+  const [moved] = next.splice(from, 1);
+  next.splice(Math.min(next.length, Math.max(0, Math.trunc(to) || 0)), 0, moved);
+  return next;
 }
+
+/** Moves sub-node `childId` of node `id` to index `to` (see reorderById). */
+export const reorderSubNodes = (r: Roadmap, id: string, childId: string, to: number, seen?: string[]): Roadmap =>
+  onNode(r, id, (n) => ({ ...n, children: reorderById(n.children, childId, to, seen) }));

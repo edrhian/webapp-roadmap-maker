@@ -1,6 +1,6 @@
 import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { progress } from '../domain/logic';
-import type { Roadmap } from '../domain/model';
+import { safeUrl, type Roadmap } from '../domain/model';
 import { exportParts, rawJson } from '../domain/transfer';
 
 export function Progress({ roadmap }: { roadmap: Roadmap }) {
@@ -16,10 +16,10 @@ export function Progress({ roadmap }: { roadmap: Roadmap }) {
 }
 
 /** Native modal dialog: focus trapping and Escape come from the browser. */
-type DialogProps = { title: string; onClose: () => void; onDismiss?: () => void; children: ReactNode; side?: boolean };
+type DialogProps = { title: string; heading?: ReactNode; onClose: () => void; onDismiss?: () => void; children: ReactNode; side?: boolean };
 
 /** `side` dialogs also close on a click outside. `onDismiss` lets the owner confirm before closing. */
-export function Dialog({ title, onClose, onDismiss = onClose, children, side }: DialogProps) {
+export function Dialog({ title, heading, onClose, onDismiss = onClose, children, side }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (!ref.current!.open) ref.current!.showModal();
@@ -37,7 +37,7 @@ export function Dialog({ title, onClose, onDismiss = onClose, children, side }: 
       // Both press and release must be outside, so a text selection dragged out doesn't close it.
       onPointerDown={(e) => { pressedOutside.current = outside(e); }}
       onClick={(e) => { if (side && pressedOutside.current && outside(e)) onDismiss(); }}>
-      <header><h2>{title}</h2><button onClick={onDismiss}>Close</button></header>
+      <header>{heading ?? <h2>{title}</h2>}<button onClick={onDismiss}>Close</button></header>
       {children}
     </dialog>
   );
@@ -82,4 +82,11 @@ export const report = (e: unknown) => alert(e instanceof Error ? e.message : Str
 /** Plain-text chips; React escapes the content. */
 export function Tags({ tags }: { tags: string[] }) {
   return tags.length ? <ul className="tags" aria-label="Tags">{tags.map((t) => <li key={t}>{t}</li>)}</ul> : null;
+}
+
+export function ExternalLink({ href, children }: { href?: string; children?: ReactNode }) {
+  const url = href && safeUrl(href);
+  if (!url) return <span>{children}</span>;
+  // The real destination is always visible, so a friendly label can't disguise it.
+  return <><a href={url} target="_blank" rel="noopener noreferrer">{children}</a> <small className="host">({new URL(url).host})</small></>;
 }

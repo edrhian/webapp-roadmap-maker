@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { isHeader, newHeader, newItem, newRoadmap, roadmapSchema, safeUrl, LIMITS, type Status } from '../src/domain/model';
-import { addNodeAfter, allTags, canMove, hasTags, moveItem, addSubNode, parseTags, progress, reorderSubNodes, setCols, setNote } from '../src/domain/logic';
+import { addNodeAfter, allTags, reorderById, canMove, hasTags, moveItem, addSubNode, parseTags, progress, reorderSubNodes, setCols, setNote } from '../src/domain/logic';
 import { exportJson, exportParts, checkSelection, mergeFiles, missingParts, parseBundle, rawJson, parseImport, resetProgress, restorableBytes } from '../src/domain/transfer';
 import { V3_MAX_NODES, V3_MAX_NOTES } from '../src/domain/migrate';
 import { sampleRoadmap } from '../src/data/sample';
@@ -482,6 +482,15 @@ describe('linear layout (schema v4)', () => {
     expect(() => reorderSubNodes(r, r.nodes[0].id, c, 0, [b, a, c])).toThrow(/changed elsewhere/);
     expect(() => reorderSubNodes(r, r.nodes[0].id, c, 0, [a, b])).toThrow(/changed elsewhere/);
     expect(() => reorderSubNodes(r, 'gone', a, 0)).toThrow(/no longer/);
+  });
+
+  it('reorders any id list (resources too) and refuses a stale view of it', () => {
+    const list = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    expect(reorderById(list, 'a', 2).map((x) => x.id)).toEqual(['b', 'c', 'a']);
+    expect(reorderById(list, 'c', 0, ['a', 'b', 'c']).map((x) => x.id)).toEqual(['c', 'a', 'b']);
+    expect(() => reorderById(list, 'c', 0, ['a', 'c', 'b'])).toThrow(/changed elsewhere/);
+    expect(() => reorderById(list, 'zzz', 0)).toThrow(/no longer/);
+    expect(list.map((x) => x.id)).toEqual(['a', 'b', 'c']); // the input is not mutated
   });
 
   it('migrates v3 free-layout roadmaps: layout keys dropped, floating notes go to the nearest node', () => {
