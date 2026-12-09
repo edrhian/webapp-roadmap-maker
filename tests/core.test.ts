@@ -1,9 +1,9 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { isHeader, newHeader, newItem, newNote, newRoadmap, roadmapSchema, safeUrl, LIMITS, type Status } from '../src/domain/model';
-import { CG, CH, CW, GAP, NH, NW, PW, PH, RG, SH, SW_MAX as SW, SW_MIN, arrange, canvasHeight, edges, positioned, resolve, slotOffset, subWidth } from '../src/domain/layout';
-import { addNodeAfter, addNote, allTags, removeNote, updateNote, resetLayout, setLayout, setSubLayout, canMove, hasTags, moveItem, addSubNode, parseTags, progress } from '../src/domain/logic';
+import { isHeader, newHeader, newItem, newRoadmap, roadmapSchema, safeUrl, LIMITS, type Status } from '../src/domain/model';
+import { addNodeAfter, allTags, canMove, hasTags, moveItem, addSubNode, parseTags, progress, reorderSubNodes, setCols, setNote } from '../src/domain/logic';
 import { exportJson, exportParts, checkSelection, mergeFiles, missingParts, parseBundle, rawJson, parseImport, resetProgress, restorableBytes } from '../src/domain/transfer';
+import { V3_MAX_NODES, V3_MAX_NOTES } from '../src/domain/migrate';
 import { sampleRoadmap } from '../src/data/sample';
 import { LibraryChangedError, UNCOMPARABLE, canStore, db, deleteDamaged, planImport, editRoadmap, importRoadmaps, listRoadmaps, saveRoadmap, snapshotMatches } from '../src/data/db';
 
@@ -362,13 +362,13 @@ describe('tags and schema v2', () => {
   it('migrates a v1 roadmap (no tags) to v2 with an empty tag list', () => {
     const { schemaVersion: _v, tags: _t, ...v2 } = newRoadmap('old');
     const parsed = roadmapSchema.parse({ ...v2, schemaVersion: 1 });
-    expect(parsed.schemaVersion).toBe(3);
+    expect(parsed.schemaVersion).toBe(4);
     expect(parsed.tags).toEqual([]);
     // An old backup file: same bundle, but roadmaps without tags at version 1.
     const file = JSON.parse(exportJson([newRoadmap('old file')]));
     file.roadmaps = file.roadmaps.map(({ tags: _x, ...rest }: Record<string, unknown>) => ({ ...rest, schemaVersion: 1 }));
     const [imported] = parseImport(JSON.stringify(file));
-    expect([imported.title, imported.schemaVersion, imported.tags]).toEqual(['old file', 3, []]);
+    expect([imported.title, imported.schemaVersion, imported.tags]).toEqual(['old file', 4, []]);
   });
   it('ignores a stray tags key in a v1 payload, as the old reader did', () => {
     const { tags: _t, ...rest } = newRoadmap('odd');
@@ -378,7 +378,7 @@ describe('tags and schema v2', () => {
   });
   it('rejects unknown versions, too many, too long, duplicate and control-character tags', () => {
     const base = newRoadmap('t');
-    expect(roadmapSchema.safeParse({ ...base, schemaVersion: 4 }).success).toBe(false);
+    expect(roadmapSchema.safeParse({ ...base, schemaVersion: 5 }).success).toBe(false);
     expect(roadmapSchema.safeParse({ ...base, tags: Array.from({ length: LIMITS.tags + 1 }, (_, i) => `t${i}`) }).success).toBe(false);
     expect(roadmapSchema.safeParse({ ...base, tags: ['x'.repeat(LIMITS.tag + 1)] }).success).toBe(false);
     expect(roadmapSchema.safeParse({ ...base, tags: ['Web', 'web'] }).success).toBe(false);
@@ -392,7 +392,7 @@ describe('tags and schema v2', () => {
     const { tags: _t, ...old } = newRoadmap('stored v1');
     await db.roadmaps.put({ ...old, schemaVersion: 1 } as never);
     const { valid, damaged } = await listRoadmaps();
-    expect([valid.length, damaged.length, valid[0].schemaVersion, valid[0].tags]).toEqual([1, 0, 3, []]);
+    expect([valid.length, damaged.length, valid[0].schemaVersion, valid[0].tags]).toEqual([1, 0, 4, []]);
     await db.roadmaps.clear();
   });
   it('keeps every stored tag exactly through the editor (join, then parse)', () => {
@@ -419,210 +419,17 @@ describe('tags and schema v2', () => {
     expect(parseImport(exportJson([r]))[0].tags).toEqual([]);
     expect(exportJson([{ ...r, tags: ['x'] }])).toContain('"tags"');
   });
-  it('exports v3 and round-trips tags', () => {
+  it('exports v4 and round-trips tags', () => {
     const r = { ...newRoadmap('rt'), tags: ['one', 'two'] };
     expect(parseImport(exportJson([r]))[0].tags).toEqual(['one', 'two']);
-    expect(JSON.parse(exportJson([r])).roadmaps[0].schemaVersion).toBe(3);
+    expect(JSON.parse(exportJson([r])).roadmaps[0].schemaVersion).toBe(4);
   });
 });
 
-describe('free layout', () => {
-  const sub = (t: string) => ({ ...newItem(t), children: [] });
-  const road = (counts = [2, 1]) => ({ ...newRoadmap('r'), nodes: counts.map((n, i) => ({ ...newItem(`n${i}`), children: Array.from({ length: n }, (_, j) => sub(`n${i}.${j}`)) })) });
-  const placed = (r: ReturnType<typeof road>, at: Record<string, [number, number]>) =>
-    setLayout(r, { pos: Object.fromEntries(Object.entries(at).map(([k, [x, y]]) => [k, { x, y }])), off: {} });
-  const all = (r: ReturnType<typeof road>, xy: [number, number][]) => placed(r, Object.fromEntries(r.nodes.map((n, i) => [n.id, xy[i]])));
-
-  it('uses the free layout only when every node has a position', () => {
-    const r = road();
-    expect(positioned(r.nodes)).toBe(false);
-    expect(positioned(placed(r, { [r.nodes[0].id]: [1, 2] }).nodes)).toBe(false);
-    expect(resolve(placed(r, { [r.nodes[0].id]: [1, 2] }).nodes)).toBeNull();
-    expect(positioned(all(r, [[2, 2], [40, 2]]).nodes)).toBe(true);
-  });
-
-  it('arranges sub-nodes in a preset: side, columns, centring', () => {
-    const block2 = 2 * SH + RG; // two rows
-    expect(slotOffset('right', 1, 2, 0)).toEqual({ x: PW + GAP, y: (PH - block2) / 2 });
-    expect(slotOffset('right', 1, 2, 1).y - slotOffset('right', 1, 2, 0).y).toBe(SH + RG);
-    expect(slotOffset('right', 1, 1, 0).y).toBe((PH - SH) / 2); // a single sub-node is centred on the parent
-    expect(slotOffset('left', 1, 1, 0).x).toBe(-GAP - SW);
-    const blockW = 2 * SW + CG;
-    expect(slotOffset('bottom', 2, 4, 3)).toEqual({ x: (PW - blockW) / 2 + SW + CG, y: PH + GAP + SH + RG });
-    expect(slotOffset('top', 1, 3, 1).y).toBe(-GAP - SH - (SH + RG));
-    // 5 sub-nodes in 3 columns: the second row is partly filled and starts at the first column
-    expect(slotOffset('right', 3, 5, 3).x).toBe(slotOffset('right', 3, 5, 0).x);
-    // the gap between neighbouring sub-nodes is one grid cell
-    expect(slotOffset('right', 2, 4, 1).x - slotOffset('right', 2, 4, 0).x - SW).toBe(1);
-    expect(slotOffset('right', 1, 2, 1).y - slotOffset('right', 1, 2, 0).y - SH).toBe(1);
-    for (const side of ['right', 'left', 'top', 'bottom'] as const)
-      for (const n of [1, 2, 3, 5]) for (let i = 0; i < n; i++) {
-        const o = slotOffset(side, 2, n, i);
-        expect(Number.isInteger(o.x * 2) && Number.isInteger(o.y * 2)).toBe(true); // whole or half cells
-      }
-  });
-
-  it('keeps groups inside the canvas sideways and below the top, and lets it grow downwards', () => {
-    const r = all(road(), [[0, 0], [0, 0]]);
-    const far = setLayout(r, { pos: { [r.nodes[0].id]: { x: 1000, y: 1000 } }, off: {} });
-    const res = resolve(far.nodes)!;
-    const b = res.parents[far.nodes[0].id], s = res.subs[far.nodes[0].children[0].id];
-    expect(Math.max(b.x + b.w, s.x + s.w)).toBeLessThanOrEqual(CW); // never wider than the canvas
-    expect(b.y).toBeGreaterThan(CH); // not pulled back up: the canvas grows instead
-    expect(canvasHeight(res)).toBeGreaterThan(b.y * 10);
-    expect(PH).toBeGreaterThan(SH); // parent cards stay taller than sub-nodes
-    expect(canvasHeight(resolve(r.nodes)!)).toBe(CH * 10); // never below the minimum
-    // a group whose sub-nodes sit on its left side is pushed in from the left edge
-    const one = all(road([1]), [[0, 10]]);
-    const l = setSubLayout(one, one.nodes[0].id, { side: 'left', cols: 1 });
-    const sw = subWidth(l.nodes[0]);
-    expect(resolve(l.nodes)!.parents[l.nodes[0].id].x).toBe(sw + 4);
-  });
-
-  it('a dragged sub-node keeps its own offset; the preset moves the rest', () => {
-    const r = all(road([2]), [[10, 10]]);
-    const [a, b] = r.nodes[0].children;
-    const dragged = setLayout(r, { pos: {}, off: { [a.id]: { x: -6, y: 8 } } });
-    const res = resolve(dragged.nodes)!;
-    expect([res.off[a.id].x, res.off[a.id].y]).toEqual([-6, 8]);
-    expect(res.off[b.id]).toEqual(slotOffset('right', 1, 2, 1));
-    // moving the parent moves everything: offsets are relative
-    const moved = setLayout(dragged, { pos: { [r.nodes[0].id]: { x: 20, y: 20 } }, off: {} });
-    const m = resolve(moved.nodes)!;
-    expect([m.subs[a.id].x - m.parents[r.nodes[0].id].x, m.subs[a.id].y - m.parents[r.nodes[0].id].y]).toEqual([-6, 8]);
-    // choosing a preset re-arranges all of them
-    const preset = setSubLayout(dragged, r.nodes[0].id, { side: 'bottom', cols: 2 });
-    expect(preset.nodes[0].children.every((c) => c.dx === undefined && c.dy === undefined)).toBe(true);
-    expect([preset.nodes[0].side, preset.nodes[0].cols]).toEqual(['bottom', 2]);
-    expect(() => setSubLayout(dragged, 'gone', { side: 'left', cols: 1 })).toThrow(/no longer/);
-  });
-
-  it('arranges groups compactly, alternating direction, adding rows downwards', () => {
-    const r = road([2, 2, 2, 2]);
-    const pos = arrange(r.nodes)!;
-    expect(Object.keys(pos)).toHaveLength(4);
-    const res = resolve(all(r, r.nodes.map((n) => [pos[n.id].x, pos[n.id].y] as [number, number])).nodes)!;
-    expect(res).not.toBeNull();
-    expect(pos[r.nodes[1].id].x).toBeGreaterThan(pos[r.nodes[0].id].x); // first row runs left to right
-    const many = road(Array.from({ length: 40 }, () => 3));
-    const big = arrange(many.nodes)!;
-    expect(Math.max(...Object.values(big).map((p) => p.y))).toBeGreaterThan(CH); // too many for one screen: it grows
-    expect(canvasHeight(resolve(all(many, many.nodes.map((n) => [big[n.id].x, big[n.id].y] as [number, number])).nodes)!)).toBeGreaterThan(CH * 10);
-  });
-
-  it('sizes sub-nodes to their titles, shared by one parent, within limits', () => {
-    const named = (titles: string[]) => ({ ...newItem('p'), children: titles.map((t) => ({ ...newItem(t), children: [] })) });
-    expect(subWidth(named(['a']))).toBe(SW_MIN);
-    expect(subWidth(named(['HTML']))).toBe(SW_MIN);
-    expect(subWidth(named(['x'.repeat(200)]))).toBe(SW);
-    expect(subWidth(named(['How does the internet work?']))).toBeLessThan(SW); // a normal question title is not cut
-    expect(subWidth(named(['How does the internet work?'])) * 10).toBeGreaterThan(27 * 8.5);
-    const w = subWidth(named(['a', 'A medium length title']));
-    expect(w).toBeGreaterThan(SW_MIN);
-    expect(w).toBeLessThanOrEqual(SW);
-    expect(w % 2).toBe(0);
-    expect(subWidth(named(['a', 'A medium length title']))).toBe(w); // same for every sub-node of the parent
-    expect(subWidth(named([]))).toBe(SW);
-  });
-
-  it('chooses connector sides from the relative positions', () => {
-    const r = all(road([0, 0, 0]), [[10, 5], [10, 30], [50, 30]]);
-    const res = resolve(r.nodes)!;
-    const [stacked, side] = edges(r.nodes, res).filter((e) => e.kind === 'chain');
-    // n0 -> n1: n1 is below, so the line leaves n0's bottom edge and enters n1's top edge
-    expect(stacked.d.startsWith(`M${(10 + PW / 2) * 10} ${(5 + PH) * 10}L`)).toBe(true);
-    expect(stacked.d.endsWith(`L${(10 + PW / 2) * 10} ${30 * 10}`)).toBe(true);
-    // n1 -> n2: n2 is to the right at the same height: straight, right edge to left edge
-    expect(side.d).toBe(`M${(10 + PW) * 10} ${(30 + PH / 2) * 10}L${50 * 10} ${(30 + PH / 2) * 10}`);
-    const up = all(road([0, 0]), [[10, 40], [10, 5]]);
-    const [rev] = edges(up.nodes, resolve(up.nodes)!);
-    expect(rev.d.startsWith(`M${(10 + PW / 2) * 10} ${40 * 10}L`)).toBe(true); // leaves the top edge when the next node is above
-  });
-
-  it('draws a line to each sub-node that can reach its parent without crossing a sibling', () => {
-    const r = all(road([5, 0]), [[10, 20], [60, 20]]);
-    const one = edges(r.nodes, resolve(r.nodes)!).filter((e) => e.kind === 'sub');
-    expect(one).toHaveLength(5); // one column: nothing is in the way
-    const two = setSubLayout(r, r.nodes[0].id, { side: 'right', cols: 2 });
-    const lines = edges(two.nodes, resolve(two.nodes)!).filter((e) => e.kind === 'sub');
-    // 5 sub-nodes in 2 columns: the three in the first column connect, the two behind them do not
-    expect(lines.map((e) => e.key).sort()).toEqual(two.nodes[0].children.filter((_, i) => i % 2 === 0).map((c) => `s${c.id}`).sort());
-    // a sub-node dragged clear of the others connects again
-    const away = setLayout(two, { pos: {}, off: { [two.nodes[0].children[1].id]: { x: 24, y: -14 } } });
-    const again = edges(away.nodes, resolve(away.nodes)!).filter((e) => e.kind === 'sub');
-    expect(again.map((e) => e.key)).toContain(`s${two.nodes[0].children[1].id}`);
-  });
-
-  it('spreads chain lines that share a side', () => {
-    const w = all(road([0, 0, 0]), [[10, 20], [50, 25], [10, 30]]);
-    const lines = edges(w.nodes, resolve(w.nodes)!).filter((e) => e.kind === 'chain');
-    const ends = lines.map((e) => e.d.split('L').at(-1));
-    expect(new Set(ends).size).toBe(2);
-  });
-
-  it('fits columns to the canvas, ignores prototype keys, rounds placement, and refuses oversized arrangements', () => {
-    const r = all(road([6]), [[10, 10]]);
-    const wide = setSubLayout(r, r.nodes[0].id, { side: 'right', cols: 4 });
-    const res = resolve(wide.nodes)!;
-    for (const c of wide.nodes[0].children) expect(res.subs[c.id].x + res.subs[c.id].w).toBeLessThanOrEqual(CW);
-    // the wider canvas doesn't change how many columns a preset uses: saved groups keep their shape.
-    // Long titles make every sub-node 30 cells wide: 1 column fits in 84 cells, 2 would fit in CW (94).
-    const longer = { ...wide, nodes: wide.nodes.map((n) => ({ ...n, children: n.children.map((c) => ({ ...c, title: 'x'.repeat(200) })) })) };
-    expect(subWidth(longer.nodes[0])).toBe(30);
-    const lr = resolve(longer.nodes)!;
-    expect(new Set(longer.nodes[0].children.map((c) => lr.subs[c.id].x)).size).toBe(1);
-    const key = ['constructor', '__proto__', 'hasOwnProperty'];
-    const hostile = setLayout(r, { pos: Object.fromEntries(key.map((k) => [k, { x: 1, y: 1 }])), off: {} });
-    expect(hostile.nodes[0].x).toBe(10);
-    expect(resolve(hostile.nodes, { pos: Object.fromEntries(key.map((k) => [k, { x: 1, y: 1 }])), off: {} })!.parents[r.nodes[0].id].x).toBe(10);
-    const q = all(road([1, 1]), [[4, 4], [40, 4]]);
-    const placed = addNodeAfter(q, q.nodes[0].id, newItem('n'));
-    expect(Number.isInteger(placed.nodes[1].y)).toBe(true);
-    const wideGroup = all(road([2]), [[10, 10]]);
-    wideGroup.nodes[0].children[0].dx = -100; wideGroup.nodes[0].children[0].dy = 10;
-    wideGroup.nodes[0].children[1].dx = 100; wideGroup.nodes[0].children[1].dy = 10;
-    expect(resolve(wideGroup.nodes)).toBeNull(); // wider than the canvas: ordered view instead
-    expect(arrange(wideGroup.nodes)).toBeNull();
-    const dup = all(road([1, 1]), [[10, 10], [40, 10]]);
-    dup.nodes[1].children[0].id = dup.nodes[0].children[0].id;
-    expect(resolve(dup.nodes)).toBeNull(); // a reused id: ordered view
-    const mid = all(road([2]), [[10, 10]]);
-    mid.nodes[0].side = 'bottom'; mid.nodes[0].cols = 2;
-    const edge = setLayout(mid, { pos: { [mid.nodes[0].id]: { x: 400, y: 10 } }, off: {} });
-    const rr = resolve(edge.nodes)!;
-    for (const c of edge.nodes[0].children) expect(rr.subs[c.id].x + rr.subs[c.id].w).toBeLessThanOrEqual(CW);
-    expect(arrange(road(Array.from({ length: 3000 }, () => 0)).nodes)).toBeNull();
-  });
-
-  it('places a node added in a free layout below the one it follows', () => {
-    const r = all(road([2, 1]), [[4, 4], [40, 4]]);
-    const grown = addNodeAfter(r, r.nodes[0].id, newItem('n'));
-    expect(grown.nodes[1].x).toBe(4);
-    expect(grown.nodes[1].y).toBeGreaterThan(4 + PH);
-    expect(positioned(grown.nodes)).toBe(true);
-    const auto = road();
-    expect(addNodeAfter(auto, auto.nodes[0].id, newItem('n')).nodes[1].x).toBeUndefined();
-  });
-
-  it('resets everything, and validates layout fields in files', () => {
-    const base = all(road([2]), [[10, 10]]);
-    const arr = setSubLayout(base, base.nodes[0].id, { side: 'left', cols: 2 });
-    const dragged = setLayout(arr, { pos: {}, off: { [arr.nodes[0].children[0].id]: { x: 3, y: 4 } } });
-    const back = parseImport(exportJson([dragged]))[0];
-    expect(back.nodes[0]).toMatchObject({ x: 10, y: 10, side: 'left', cols: 2 });
-    expect(back.nodes[0].children[0]).toMatchObject({ dx: 3, dy: 4 });
-    expect(JSON.stringify(resetLayout(dragged))).not.toMatch(/"(x|y|dx|dy|side|cols)"/);
-    const edit = (fn: (b: any) => void) => { const bad = JSON.parse(exportJson([dragged])); fn(bad.roadmaps[0].nodes[0]); return JSON.stringify(bad); };
-    for (const [key, value] of [['x', LIMITS.cells + 1], ['x', 1.5], ['x', -1], ['side', 'diagonal'], ['cols', 5], ['cols', 0]] as const)
-      expect(() => parseImport(edit((n) => { n[key] = value; }))).toThrow();
-    expect(() => parseImport(edit((n) => { n.children[0].dx = LIMITS.offset + 1; }))).toThrow();
-  });
-});
-
-describe('headers and notes', () => {
+describe('linear layout (schema v4)', () => {
   const base = () => {
     const r = newRoadmap('r');
-    r.nodes = [newItem('a'), newItem('b')];
+    r.nodes = [newItem('a'), newItem('b'), newItem('c')];
     return r;
   };
 
@@ -630,123 +437,129 @@ describe('headers and notes', () => {
     const r = base();
     const h = newHeader('Part 2');
     const withH = addNodeAfter(r, r.nodes[0].id, h);
-    expect(withH.nodes.map((n) => n.title)).toEqual(['a', 'Part 2', 'b']);
+    expect(withH.nodes.map((n) => n.title)).toEqual(['a', 'Part 2', 'b', 'c']);
     expect(isHeader(withH.nodes[1])).toBe(true);
-    expect(progress(withH).total).toBe(2);
-    expect(progress({ ...withH, nodes: withH.nodes.map((n) => (isHeader(n) ? n : { ...n, status: 'done' as const })) }).percent).toBe(100);
-    expect(canMove(withH, h.id)).toEqual({ up: true, down: true });
-    expect(moveItem(withH, h.id, -1).nodes.map((n) => n.title)).toEqual(['Part 2', 'a', 'b']);
+    expect(progress(withH).total).toBe(3);
+    expect(moveItem(withH, h.id, -1).nodes.map((n) => n.title)).toEqual(['Part 2', 'a', 'b', 'c']);
     expect(() => addSubNode(withH, h.id, { ...newItem('s'), children: [] })).toThrow(/header/);
+    expect(() => setNote(withH, h.id, 'x')).toThrow(/header/);
   });
 
-  it('sanitises headers read from files: no status, description, resources or sub-nodes', () => {
-    const r = base();
-    const dirty = { ...r, nodes: [{ ...newHeader('H'), description: 'x', status: 'done', resources: [{ id: 'r1', label: 'l' }], side: 'left', cols: 3, children: [{ ...newItem('c'), children: [] }] }] };
+  it('sanitises headers read from files: no status, description, resources, note, columns or sub-nodes', () => {
+    const dirty = { ...base(), nodes: [{ ...newHeader('H'), description: 'x', status: 'done', note: 'n', cols: 3, resources: [{ id: 'r1', label: 'l' }], children: [{ ...newItem('c'), children: [] }] }] };
     const [h] = roadmapSchema.parse(dirty).nodes;
-    expect([h.kind, h.description, h.status, h.resources, h.children, h.side, h.cols]).toEqual(['header', '', 'unstarted', [], [], undefined, undefined]);
+    expect([h.kind, h.description, h.status, h.resources, h.children, h.cols, h.note]).toEqual(['header', '', 'unstarted', [], [], undefined, undefined]);
   });
 
-  it('adds, edits and removes notes within the limit', () => {
+  it('sets, trims, clears and limits a node note', () => {
     const r = base();
-    const n = newNote('first');
-    const one = addNote(r, n);
-    expect(one.notes).toHaveLength(1);
-    expect(updateNote(one, n.id, 'changed').notes[0].text).toBe('changed');
-    expect(() => updateNote(one, 'gone', 'x')).toThrow(/no longer/);
-    expect(removeNote(one, n.id).notes).toEqual([]);
-    const full = { ...r, notes: Array.from({ length: LIMITS.notes }, () => newNote('n')) };
-    expect(() => addNote(full, newNote('n'))).toThrow(/at most/);
-    expect(roadmapSchema.safeParse({ ...r, notes: [{ id: 'a', text: '   ' }] }).success).toBe(false);
-    expect(roadmapSchema.safeParse({ ...r, notes: [{ id: 'a', text: 'x'.repeat(LIMITS.note + 1) }] }).success).toBe(false);
+    const id = r.nodes[1].id;
+    expect(setNote(r, id, '  Practise daily  ').nodes[1].note).toBe('Practise daily');
+    expect(setNote(setNote(r, id, 'x'), id, '   ').nodes[1].note).toBeUndefined();
+    expect(() => setNote(r, id, 'x'.repeat(LIMITS.note + 1))).toThrow(/at most/);
+    expect(() => setNote(r, 'gone', 'x')).toThrow(/no longer/);
+    expect(roadmapSchema.safeParse({ ...r, nodes: [{ ...r.nodes[0], note: '   ' }] }).success).toBe(false);
   });
 
-  it('reads v2 files as v3 and ignores a notes key in them', () => {
+  it('sets the column count of a node within 1..4', () => {
     const r = base();
-    const v2 = roadmapSchema.parse({ ...r, schemaVersion: 2, notes: [{ id: 'z', text: 'ignored' }] });
-    expect([v2.schemaVersion, v2.notes]).toEqual([3, []]);
-    expect(roadmapSchema.parse({ ...r, notes: [{ id: 'z', text: 'kept' }] }).notes).toHaveLength(1);
-    expect(JSON.parse(exportJson([r])).roadmaps[0].notes).toBeUndefined(); // empty notes aren't exported
+    expect(setCols(r, r.nodes[0].id, 3).nodes[0].cols).toBe(3);
+    for (const bad of [0, 5, 1.5, NaN]) expect(() => setCols(r, r.nodes[0].id, bad)).toThrow(/Columns/);
   });
 
-  it('places notes: saved spots are clamped, unsaved ones wait below the cards, and they grow the canvas', () => {
-    let r = { ...base(), notes: [newNote('one'), newNote('two'), newNote('three')] };
-    r = setLayout(r, { pos: { [r.nodes[0].id]: { x: 10, y: 10 }, [r.nodes[1].id]: { x: 50, y: 10 }, [r.notes[0].id]: { x: 500, y: 20 } }, off: {} });
-    const res = resolve(r.nodes, null, r.notes)!;
-    expect(res.notes[r.notes[0].id]).toEqual({ x: CW - NW, y: 20, w: NW, h: NH }); // clamped sideways
-    const [two, three] = [res.notes[r.notes[1].id], res.notes[r.notes[2].id]];
-    expect(two.y).toBeGreaterThan(10 + PH);
-    expect(three.x).toBeGreaterThan(two.x);
-    expect(canvasHeight(res)).toBeGreaterThanOrEqual((two.y + NH) * 10);
-    // dragging one saves the spots of all of them, so the others stay put
-    const spots = Object.fromEntries(r.notes.map((n) => [n.id, res.pos[n.id]]));
-    const saved = setLayout(r, { pos: { ...spots, [r.notes[2].id]: { x: 3, y: 70 } }, off: {} });
-    expect(saved.notes.every((n) => n.x !== undefined && n.y !== undefined)).toBe(true);
-    expect(resolve(saved.nodes, null, saved.notes)!.notes[r.notes[1].id]).toMatchObject({ x: two.x, y: two.y });
-    // a note can't reuse a node's id, and Reset layout forgets note positions
-    expect(resolve(saved.nodes, null, [{ ...saved.notes[0], id: saved.nodes[0].id }])).toBeNull();
-    expect(resetLayout(saved).notes.every((n) => n.x === undefined && n.y === undefined)).toBe(true);
+  it('reorders sub-nodes by id, clamps the target, and rejects a vanished one', () => {
+    let r = base();
+    for (const t of ['1', '2', '3']) r = addSubNode(r, r.nodes[0].id, { ...newItem(t), children: [] });
+    const [a, b, c] = r.nodes[0].children.map((x) => x.id);
+    const titles = (x: typeof r) => x.nodes[0].children.map((s) => s.title);
+    expect(titles(reorderSubNodes(r, r.nodes[0].id, c, 0))).toEqual(['3', '1', '2']);
+    expect(titles(reorderSubNodes(r, r.nodes[0].id, a, 2))).toEqual(['2', '3', '1']);
+    expect(titles(reorderSubNodes(r, r.nodes[0].id, b, 99))).toEqual(['1', '3', '2']);
+    expect(titles(reorderSubNodes(r, r.nodes[0].id, b, -5))).toEqual(['2', '1', '3']);
+    expect(() => reorderSubNodes(r, r.nodes[0].id, 'gone', 0)).toThrow(/no longer/);
+    // a move is refused when the order it was made against has changed since
+    expect(titles(reorderSubNodes(r, r.nodes[0].id, c, 0, [a, b, c]))).toEqual(['3', '1', '2']);
+    expect(() => reorderSubNodes(r, r.nodes[0].id, c, 0, [b, a, c])).toThrow(/changed elsewhere/);
+    expect(() => reorderSubNodes(r, r.nodes[0].id, c, 0, [a, b])).toThrow(/changed elsewhere/);
+    expect(() => reorderSubNodes(r, 'gone', a, 0)).toThrow(/no longer/);
   });
 
-  it('a waiting note starts below every card and every saved note', () => {
-    let r = { ...base(), notes: [newNote('one'), newNote('two')] };
-    r = setLayout(r, { pos: { [r.nodes[0].id]: { x: 10, y: 10 }, [r.nodes[1].id]: { x: 50, y: 10 }, [r.notes[0].id]: { x: 2, y: 90 }, [r.notes[1].id]: { x: 30, y: 120 } }, off: {} });
-    const withNew = addNote(r, newNote('three'));
-    const res = resolve(withNew.nodes, null, withNew.notes)!;
-    const lowestSaved = Math.max(...r.notes.map((n) => res.notes[n.id].y + NH));
-    expect(res.notes[withNew.notes[2].id].y).toBeGreaterThanOrEqual(lowestSaved);
+  it('migrates v3 free-layout roadmaps: layout keys dropped, floating notes go to the nearest node', () => {
+    const r = base();
+    const ids = r.nodes.map((n) => n.id);
+    const v3 = {
+      ...r, schemaVersion: 3,
+      nodes: [
+        { ...r.nodes[0], x: 10, y: 10, side: 'left', cols: 2, children: [{ ...newItem('s'), dx: 3, dy: 4, children: [] }] },
+        { ...r.nodes[1], x: 10, y: 80 },
+        { ...r.nodes[2], x: 10, y: 150 },
+      ],
+      notes: [
+        { id: 'n1', text: 'near b', x: 12, y: 85 },
+        { id: 'n2', text: 'also near b', x: 12, y: 86 }, // b is taken: c (64 away) beats a (76 away)
+        { id: 'n3', text: 'unplaced' },
+      ],
+    };
+    const out = roadmapSchema.parse(v3);
+    expect(out.schemaVersion).toBe(4);
+    expect(out.nodes.map((n) => n.id)).toEqual(ids);
+    expect(JSON.stringify(out)).not.toMatch(/"(x|y|side|dx|dy)":/);
+    expect(out.nodes[0].cols).toBe(2);
+    expect(out.nodes[1].note).toBe('near b');
+    expect(out.nodes[2].note).toBe('also near b');
+    expect(out.nodes[0].note).toBe('unplaced'); // never placed: the first node still without a note
+    expect('notes' in out).toBe(false);
   });
 
-  it('unsaved notes skip slots that saved notes occupy', () => {
-    let r = { ...base(), notes: [newNote('saved'), newNote('fresh')] };
-    r = setLayout(r, { pos: { [r.nodes[0].id]: { x: 10, y: 10 }, [r.nodes[1].id]: { x: 50, y: 10 } }, off: {} });
-    const free = resolve(r.nodes, null, [r.notes[1]])!.notes[r.notes[1].id]; // where it would wait alone
-    const blocked = setLayout(r, { pos: { [r.notes[0].id]: { x: free.x, y: free.y } }, off: {} });
-    const res = resolve(blocked.nodes, null, blocked.notes)!;
-    expect(res.notes[r.notes[0].id]).toMatchObject({ x: free.x, y: free.y }); // saved spot unchanged
-    const [a, b] = [res.notes[r.notes[0].id], res.notes[r.notes[1].id]];
-    expect(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h).toBe(false);
+  it('appends overflow notes to the nearest node, skips headers, and drops notes when nothing can hold them', () => {
+    const r = newRoadmap('r');
+    r.nodes = [{ ...newItem('only'), x: 0, y: 0 } as never, newHeader('H')];
+    const withNotes = (notes: unknown[]) => roadmapSchema.parse({ ...r, schemaVersion: 3, notes });
+    const two = withNotes([{ id: 'a', text: 'first', x: 1, y: 1 }, { id: 'b', text: 'second' }]);
+    expect(two.nodes[0].note).toBe('first\n\nsecond');
+    expect(two.nodes[1].note).toBeUndefined();
+    const long = withNotes([{ id: 'a', text: 'x'.repeat(400) }, { id: 'b', text: 'y'.repeat(400) }]);
+    expect(long.nodes[0].note!.length).toBe(LIMITS.note);
+    const onlyHeaders = roadmapSchema.parse({ ...newRoadmap('h'), schemaVersion: 3, nodes: [newHeader('H')], notes: [{ id: 'a', text: 'lost' }] });
+    expect(onlyHeaders.nodes[0].note).toBeUndefined();
   });
 
-  it('ignores a node kind in v1 and v2 files and gives imported notes fresh ids', () => {
+  it('ignores node notes, kinds and tags in older files, and leaves v4 rows alone', () => {
     const r = base();
     const old = { ...r, schemaVersion: 2, nodes: [{ ...newItem('legacy'), status: 'done', description: 'keep', kind: 'header' }] };
     const [n] = roadmapSchema.parse(old).nodes;
     expect([n.kind, n.status, n.description]).toEqual([undefined, 'done', 'keep']);
-    expect(roadmapSchema.parse({ ...old, schemaVersion: 1, nodes: [{ ...old.nodes[0], kind: 42 }] }).nodes[0].status).toBe('done');
-    const dup = { ...r, notes: [{ id: 'same', text: 'a' }, { id: 'same', text: 'b' }] };
-    const imported = parseImport(exportJson([dup]))[0];
-    expect(new Set(imported.notes.map((x) => x.id)).size).toBe(2);
-    expect(imported.notes.map((x) => x.text)).toEqual(['a', 'b']);
+    const v1 = roadmapSchema.parse({ ...old, schemaVersion: 1, tags: ['dropped'], nodes: [{ ...old.nodes[0], kind: 42 }] });
+    expect([v1.tags, v1.nodes[0].status]).toEqual([[], 'done']);
+    const fresh = roadmapSchema.parse({ ...r, nodes: [{ ...r.nodes[0], note: 'kept', cols: 2 }] });
+    expect([fresh.nodes[0].note, fresh.nodes[0].cols]).toEqual(['kept', 2]);
   });
 
-  it('uses any free column of the lowest row, and refuses a note the canvas has no room for', () => {
+  it('survives odd legacy arrays and refuses non-object rows without throwing', () => {
     const r = base();
-    const low = setLayout(r, { pos: Object.fromEntries(r.nodes.map((n, i) => [n.id, { x: 2, y: LIMITS.cells - PH - i }])), off: {} });
-    const one = addNote(low, newNote('one'));
-    expect(resolve(one.nodes, null, one.notes)).not.toBeNull();
-    let full = low;
-    expect(() => { for (let i = 0; i < 20; i++) full = addNote(full, newNote('n' + i)); }).toThrow(/no room/);
-    expect(resolve(full.nodes, null, full.notes)).not.toBeNull(); // the roadmap stayed showable
-  });
-
-  it('refuses to stack unsaved notes when no free slot is left, and survives odd legacy arrays', () => {
-    const r = base();
-    const placed = setLayout(r, { pos: Object.fromEntries(r.nodes.map((n, i) => [n.id, { x: 5 + i * 30, y: LIMITS.cells - PH }])), off: {} });
-    const many = Array.from({ length: 40 }, (_, i) => newNote('n' + i));
-    expect(resolve(placed.nodes, null, many)).toBeNull();
     const odd: any = [{ ...newItem('a') }];
-    odd.map = 5; // an own, non-callable `map`, as structured cloning can leave on a stored array
-    odd.constructor = 5; // and an own `constructor`
-    expect(roadmapSchema.safeParse({ ...r, schemaVersion: 2, nodes: odd }).success).toBe(true);
-    const long = { ...r, notes: [{ id: 'x', text: 'y' }] };
-    expect(restorableBytes(long)).toBe(restorableBytes({ ...long, notes: [{ id: crypto.randomUUID(), text: 'y' }] })); // short note ids are costed as UUIDs
+    odd.map = 5; odd.constructor = 5; // own properties structured cloning can leave on a stored array
+    expect(roadmapSchema.safeParse({ ...r, schemaVersion: 3, nodes: odd, notes: [{ id: 'x', text: 'n' }] }).success).toBe(true);
+    for (const bad of [null, 5, 'x', []]) expect(roadmapSchema.safeParse(bad).success).toBe(false);
+    expect(roadmapSchema.safeParse({ ...r, schemaVersion: 3, notes: 5 }).success).toBe(true); // junk notes are ignored
   });
 
-  it('headers take part in the free layout like nodes', () => {
-    const r = addNodeAfter(base(), '', newHeader('H'));
-    const placed = setLayout(r, { pos: Object.fromEntries(r.nodes.map((n, i) => [n.id, { x: 5 + i * 30, y: 10 }])), off: {} });
-    const res = resolve(placed.nodes)!;
-    expect(res.parents[placed.nodes[2].id]).toMatchObject({ w: PW, h: PH });
-    expect(edges(placed.nodes, res).filter((e) => e.kind === 'chain')).toHaveLength(2);
+  it('keeps note text and column counts through export and import', () => {
+    const r = base();
+    r.nodes[0] = { ...r.nodes[0], note: 'hello', cols: 3 };
+    const [back] = parseImport(exportJson([r]));
+    expect([back.nodes[0].note, back.nodes[0].cols]).toEqual(['hello', 3]);
+  });
+
+  it('ignores a legacy node `note`, and does no note work for oversized v3 inputs', () => {
+    expect([V3_MAX_NODES, V3_MAX_NOTES]).toEqual([LIMITS.nodes, 50]); // kept in step with the schema limits
+    const r = base();
+    const legacy = roadmapSchema.parse({ ...r, schemaVersion: 3, nodes: r.nodes.map((n) => ({ ...n, note: { not: 'text' } })) });
+    expect(legacy.nodes.every((n) => n.note === undefined)).toBe(true);
+    const many = Array.from({ length: V3_MAX_NODES + 1 }, () => newItem('n'));
+    expect(roadmapSchema.safeParse({ ...r, schemaVersion: 3, nodes: many, notes: [{ id: 'a', text: 't', x: 1, y: 1 }] }).success).toBe(false);
+    const notes = Array.from({ length: V3_MAX_NOTES + 1 }, (_, i) => ({ id: 'n' + i, text: 't' }));
+    expect(roadmapSchema.safeParse({ ...r, schemaVersion: 3, notes }).success).toBe(false);
+    expect(roadmapSchema.safeParse({ ...r, schemaVersion: 3, notes: notes.slice(0, V3_MAX_NOTES) }).success).toBe(true);
   });
 });

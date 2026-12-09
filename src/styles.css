@@ -48,7 +48,7 @@ button:disabled { opacity: .5; cursor: default; }
 .list { list-style: none; padding: 0; }
 .card h2 { margin: 0; font-size: 1.15rem; }
 main:has(.dashboard) { max-width: 1280px; }
-main:has(.canvas-fixed) { max-width: 1040px; }
+main:has(.path) { max-width: 1120px; }
 .dashboard { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 32px; align-items: start; }
 .controls { display: grid; gap: 16px; }
 .controls > * { margin: 0; }
@@ -72,28 +72,26 @@ textarea { resize: vertical; }
 .progress progress::-webkit-progress-value { background: var(--ok); }
 .progress progress::-moz-progress-bar { background: var(--ok); }
 
-/* Canvas. Every connector is 2px and centred on its row, so segments meet exactly. */
-.path { --trunk: 320px; --gap: 32px; --stub: 24px; --spine: #d97706; --wire: 2px dashed var(--wire-c); list-style: none; padding: 0; margin: 32px 0; }
-.path > li { display: grid; grid-template-columns: var(--trunk) minmax(0, 1fr); }
-.trunk { display: grid; grid-template-columns: 1fr fit-content(280px) 1fr; align-items: center; padding: 22px 0; position: relative; }
-.trunk::before { content: ''; position: absolute; left: calc(50% - 2px); top: 0; bottom: 0; border-left: 4px solid var(--spine); }
-.path > li:first-child .trunk::before { top: 50%; }
-.path > li:last-child .trunk::before { bottom: 50%; }
-.has-children .link.out { align-self: center; height: 0; border-top: var(--wire); }
-.branches { display: flex; align-items: center; padding: 22px 0; }
-.branches ul { list-style: none; margin: 0 0 0 var(--gap); padding: 0; display: grid; grid-template-columns: minmax(0, max-content); row-gap: 14px; position: relative; max-width: calc(100% - var(--gap)); }
-.branches ul::before { content: ''; position: absolute; left: calc(-1 * var(--gap)); width: var(--gap); top: calc(50% - 1px); border-top: var(--wire); }
-.branches li { position: relative; padding-left: var(--stub); display: grid; }
-.branches li::before { content: ''; position: absolute; left: 0; width: var(--stub); top: calc(50% - 1px); border-top: var(--wire); }
-.branches li::after { content: ''; position: absolute; left: 0; top: -7px; bottom: -7px; border-left: var(--wire); }
-.branches li:first-child::after { top: calc(50% - 1px); }
-.branches li:last-child::after { bottom: calc(50% - 1px); }
-.branches li:only-child::after { display: none; }
-.path > li:not(:last-child)::after { content: ''; grid-area: 2 / 1; justify-self: center; border-left: 4px solid var(--spine); }
-.add-sub { grid-area: 2 / 2; padding-left: calc(var(--gap) + var(--stub)); }
+/* Path. Every connector is centred on its row, so segments meet exactly. */
+/* Roadmap path: one row per item, top to bottom. Note on the left of its node, sub-nodes on the right. */
+.path { --node-w: 260px; --note-w: 220px; --gap: 32px; --spine: #d97706; --wire: 2px dashed var(--wire-c); list-style: none; padding: 0; margin: 32px 0; }
+.path > li { position: relative; display: grid; grid-template-columns: var(--note-w) var(--node-w) minmax(0, 1fr); column-gap: var(--gap); align-items: center; padding: 20px 0; }
+.path > li::before { content: ''; position: absolute; left: calc(var(--note-w) + var(--gap) + var(--node-w) / 2 - 2px); top: 0; bottom: 0; border-left: 4px solid var(--spine); }
+.path > li:first-child::before { top: 50%; }
+.path > li:last-child::before { bottom: 50%; }
+.path > li:only-child::before { display: none; }
+.rnode { grid-column: 2; position: relative; z-index: 1; display: grid; justify-items: center; }
+.rnote { grid-column: 1; justify-self: end; position: relative; min-width: 0; max-width: 100%; }
+.rnote::after { content: ''; position: absolute; left: 100%; top: 50%; width: var(--gap); border-top: var(--wire); }
+.rsubs { grid-column: 3; position: relative; justify-self: start; display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, max-content)); gap: 10px 12px; padding: 0 0 0 16px; margin: 0; list-style: none; border-left: var(--wire); min-width: 0; max-width: 100%; }
+.rsubs::before { content: ''; position: absolute; right: 100%; top: 50%; width: var(--gap); border-top: var(--wire); }
+.rsubs > li { display: grid; min-width: 0; }
+.node.sub { min-width: 0; }
+.note { display: block; text-align: left; padding: 8px 10px; background: var(--note-bg); border: 1px solid var(--note-bd); border-radius: 4px; color: var(--note-fg); font-size: .9rem; line-height: 1.3; white-space: pre-line; overflow-wrap: anywhere; }
+.note .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+.notetext { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .slot { position: relative; display: grid; min-width: 0; }
-.trunk .slot { grid-column: 2; z-index: 1; }
 .slot:hover, .slot:has(:focus-visible) { z-index: 3; }
 .node { position: relative; border-radius: 10px; border-width: 2px; text-align: center; overflow-wrap: break-word; min-width: 0; max-width: 280px; }
 .node .name { display: block; }
@@ -152,25 +150,14 @@ fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; di
 
 @media (max-width: 760px) {
   .dashboard { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  /* Canvas stacks: the spine moves to the left edge and sub-nodes sit under their parent. */
-  .path > li { grid-template-columns: minmax(0, 1fr); }
-  .trunk { grid-template-columns: 32px fit-content(calc(100% - 32px)) 1fr; padding: 22px 0 10px; }
-  .trunk::before { left: 6px; }
-  .path > li:first-child .trunk::before { top: calc(50% + 6px); }
-  .path > li:last-child:not(.has-children) .trunk::before { bottom: calc(50% - 6px); }
-  .path > li:last-child.has-children .trunk::before { bottom: 0; }
-  .path > li:only-child:not(.has-children) .trunk::before { display: none; }
-  .trunk .link:first-child { align-self: center; margin-left: 8px; border-top: 4px solid var(--spine); }
-  .has-children .link.out, .branches ul::before, .branches li::after { display: none; }
-  .branches { padding: 0; position: relative; }
-  .has-children .branches { padding: 4px 0 14px; }
-  .path > li:not(:last-child) .branches::before { content: ''; position: absolute; left: 6px; top: 0; bottom: 0; border-left: 4px solid var(--spine); }
-  .branches ul { margin-left: 32px; max-width: calc(100% - 32px); }
-  .branches li::before { left: -24px; width: 48px; }
-  .path > li:last-child .branches li::after { display: block; left: -26px; top: -18px; bottom: -7px; border-left: 4px solid var(--spine); }
-  .path > li:last-child .branches li:last-child::after { bottom: 50%; }
-  .path > li::after { display: none; }
-  .add-sub { grid-area: auto; padding-left: 32px; }
+  /* Narrow screens: node, then its note, then its sub-nodes, all in one column; the spine stays on the left edge. */
+  .path > li { grid-template-columns: minmax(0, 1fr); padding: 14px 0 14px 28px; row-gap: 10px; }
+  .path > li::before { left: 6px; }
+  .rnode { grid-column: 1; grid-row: 1; justify-items: start; }
+  .rnote { grid-column: 1; grid-row: 2; justify-self: start; }
+  .rsubs { grid-column: 1; grid-row: 3; grid-template-columns: repeat(min(var(--cols, 1), 2), minmax(0, max-content)); }
+  .rsubs .node.sub { padding: 8px 10px; }
+  .rnote::after, .rsubs::before { display: none; }
 }
 
 .tags { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 8px 0; }
@@ -179,31 +166,20 @@ fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; di
 .tagfilter button { border-radius: 999px; padding: 2px 10px; font-size: .85rem; }
 .tagfilter .clear { border-style: dashed; }
 
-/* Free layout: a fixed-size canvas; every card has a fixed size and a grid position. */
-.canvas-fixed { position: relative; box-sizing: content-box; margin: 16px auto 32px; border: 1px solid var(--line); border-radius: 12px; max-width: none; }
-.canvas-fixed.editing { background-image: radial-gradient(var(--line) 1.2px, transparent 1.2px); background-size: 20px 20px; }
-.canvas-fixed .links { position: absolute; inset: 0; pointer-events: none; }
-.canvas-fixed .links path { fill: none; stroke-linejoin: round; }
-.canvas-fixed .links .chain { stroke: #d97706; stroke-width: 4; }
-.canvas-fixed .links .sub { stroke: var(--wire-c); stroke-width: 2; stroke-dasharray: 6 4; }
-.cell { position: absolute; z-index: 1; }
-.cell:hover, .cell:has(:focus-visible) { z-index: 5; }
-.cell > .slot { width: 100%; height: 100%; }
-.cell .node { width: 100%; height: 100%; min-width: 0; max-width: none; box-sizing: border-box; padding: 2px 10px; display: flex; align-items: center; justify-content: center; }
-.cell .node .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.2; }
-.cell .node.sub .name { -webkit-line-clamp: 1; }
-.slot.grab { cursor: grab; touch-action: none; user-select: none; }
-.slot.grab:active { cursor: grabbing; }
-.hint { color: var(--muted); font-size: .9rem; margin: 4px 0; }
-fieldset.subs label { display: inline-flex; align-items: center; gap: 4px; }
-fieldset.subs small { flex-basis: 100%; color: var(--muted); }
 
-/* Headers (title-only items on the path) and notes (free text off the path). */
+/* Headers: title-only items on the path. */
 .node.header { background: var(--bg); border: 2px dashed var(--muted); color: var(--text); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; font-size: 1rem; min-width: 160px; padding: 10px 24px; }
 .node.header:hover { border-style: solid; }
-.note { display: block; width: 100%; height: 100%; box-sizing: border-box; text-align: left; padding: 8px 10px; background: var(--note-bg); border: 1px solid var(--note-bd); border-radius: 4px; color: var(--note-fg); font-size: .9rem; line-height: 1.3; overflow: hidden; white-space: pre-line; }
-.note .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
-.notes ul { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
-.notes .note { height: auto; min-height: 64px; }
-.notes .note .name { -webkit-line-clamp: 6; }
-.notetext { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Sub-node order list in the node panel: a 6-dot handle per row. */
+fieldset.order ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+fieldset.order li { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+fieldset.order li.dragging { box-shadow: 0 2px 8px rgb(0 0 0 / .25); }
+fieldset.order .name { overflow-wrap: anywhere; }
+.grip { flex: none; width: 22px; height: 28px; padding: 0; cursor: grab; touch-action: none; border: 0; background-color: transparent; background-repeat: no-repeat; background-image: radial-gradient(circle at 6px 6px, var(--muted) 2px, transparent 2.5px),radial-gradient(circle at 16px 6px, var(--muted) 2px, transparent 2.5px),radial-gradient(circle at 6px 14px, var(--muted) 2px, transparent 2.5px),radial-gradient(circle at 16px 14px, var(--muted) 2px, transparent 2.5px),radial-gradient(circle at 6px 22px, var(--muted) 2px, transparent 2.5px),radial-gradient(circle at 16px 22px, var(--muted) 2px, transparent 2.5px); }
+.grip:active { cursor: grabbing; }
+.grip:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.grip[disabled] { cursor: default; opacity: .4; }
+
+/* Path nodes fill their column, so the spine, the note link and the sub-node link all meet the card edges. */
+.rnode .slot, .rnode .node { width: 100%; max-width: none; }

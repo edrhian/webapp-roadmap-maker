@@ -33,7 +33,6 @@ const bundleSchema = z.object({
 const slim = (r: Roadmap) => ({
   ...r,
   ...(Array.isArray(r.tags) && r.tags.length === 0 ? { tags: undefined } : {}),
-  ...(Array.isArray(r.notes) && r.notes.length === 0 ? { notes: undefined } : {}),
 });
 
 export const exportJson = (roadmaps: Roadmap[], backup?: Backup, omitted?: number) =>
@@ -66,7 +65,7 @@ function roomyItem(item: any): any {
  * and after restoring has given it new (UUID) ids. Within the limit means it can be restored.
  */
 export function restorableBytes(r: Roadmap): number {
-  const roomy = { ...withRoomyId(r), nodes: mapList(r.nodes, roomyItem), notes: mapList(r.notes, withRoomyId) } as Roadmap;
+  const roomy = { ...withRoomyId(r), nodes: mapList(r.nodes, roomyItem) } as Roadmap;
   return byteLength(exportJson([roomy], LARGEST_BACKUP, MAX_OMITTED));
 }
 
@@ -190,12 +189,12 @@ export function parseBundle(raw: string): Bundle {
   return { roadmaps: roadmaps.map(uniqueItemIds), backup, omitted };
 }
 
-/** Item, note and resource ids from a file are never trusted to be unique. */
+/** Item and resource ids from a file are never trusted to be unique. */
 function uniqueItemIds(r: Roadmap): Roadmap {
   const fresh = <T extends { resources: { id: string }[] }>(i: T) => ({
     ...i, id: newId(), resources: i.resources.map((x) => ({ ...x, id: newId() })),
   });
-  return { ...r, notes: r.notes.map((n) => ({ ...n, id: newId() })), nodes: r.nodes.map((n) => ({ ...fresh(n), children: n.children.map(fresh) })) };
+  return { ...r, nodes: r.nodes.map((n) => ({ ...fresh(n), children: n.children.map(fresh) })) };
 }
 
 export function resetProgress(r: Roadmap): Roadmap {

@@ -17,16 +17,14 @@ type Props = {
   onAdd: (kind: AddKind) => void;
   move: { up: boolean; down: boolean };
   onMove: (by: -1 | 1) => void;
-  /** Present when this card can be dragged to a new place (free layout, while editing). */
-  onGrab?: (e: React.PointerEvent) => void;
 };
 
 /** While the roadmap is being edited the hover bar offers adds, not status changes. */
-export function NodeCard({ item, kind, editing, onOpen, onStatus, onAdd, move, onMove, onGrab }: Props) {
+export function NodeCard({ item, kind, editing, onOpen, onStatus, onAdd, move, onMove }: Props) {
   const blur = (e: React.MouseEvent<HTMLButtonElement>) => { if (e.detail) e.currentTarget.blur(); };
   const header = isHeader(item); // a title on the path: no status, no sub-nodes
   return (
-    <div className={onGrab ? 'slot grab' : 'slot'} onPointerDown={onGrab}>
+    <div className="slot">
       <button className={header ? 'node header' : `node ${kind} ${item.status}`} title={item.title} onClick={onOpen}>
         <span className="name">{item.title}</span>
         {header ? <span className="sr"> (header)</span> : <span className="sr"> ({item.status})</span>}
