@@ -1,9 +1,9 @@
 import { useRef, useState, type FormEvent } from 'react';
 import Markdown from 'react-markdown';
-import { SIDES, type Side } from '../domain/layout';
-import { findItem, moveItem, removeItem, setSubLayout, updateItem } from '../domain/logic';
+import { findItem, moveItem, removeItem, setCols, setNote, updateItem } from '../domain/logic';
 import { LIMITS, isHeader, newId, safeUrl, type Item, type Resource, type Roadmap, type RoadmapNode, type Status } from '../domain/model';
 import { Dialog } from './common';
+import { SubNodeOrder } from './SubNodeOrder';
 
 type Props = {
   item: Item;
@@ -14,7 +14,6 @@ type Props = {
   startEditing: boolean;
   onAdd: (kind: 'node' | 'sub' | 'header') => Promise<boolean>;
   move: { up: boolean; down: boolean };
-  freeLayout: boolean;
 };
 
 function ExternalLink({ href, children }: { href?: string; children?: React.ReactNode }) {
@@ -24,7 +23,7 @@ function ExternalLink({ href, children }: { href?: string; children?: React.Reac
   return <><a href={url} target="_blank" rel="noopener noreferrer">{children}</a> <small className="host">({new URL(url).host})</small></>;
 }
 
-export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEditing, onAdd, move, freeLayout }: Props) {
+export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEditing, onAdd, move }: Props) {
   const [editing, setEditing] = useState(startEditing);
   const [error, setError] = useState('');
   const saving = useRef(false);
@@ -82,6 +81,25 @@ export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEdit
     });
   }
 
+  const noteOpened = useRef((item as RoadmapNode).note ?? ''); // the note this panel was opened with
+  function saveNote(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (saving.current) return;
+    const form = e.currentTarget;
+    const text = String(new FormData(form).get('note')).trim();
+    saving.current = true;
+    setBusy(true);
+    void edit((r) => {
+      const now = r.nodes.find((n) => n.id === item.id)?.note ?? '';
+      if (now !== noteOpened.current) throw new Error('This note was changed elsewhere (another tab?). Close this panel and open it again to see the new text.');
+      return setNote(r, item.id, text);
+    }).then((ok) => {
+      if (ok) { noteOpened.current = text; unsaved.current.delete(form); setError(''); }
+      saving.current = false;
+      setBusy(false);
+    });
+  }
+
   function addResource(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
@@ -114,24 +132,26 @@ export function ItemPanel({ item, edit, onClose, kind, roadmapEditing, startEdit
           {!header && <button className="add" disabled={busy} onClick={() => void addNext('sub')}>+ Add sub-node</button>}
         </div>
       )}
-      {roadmapEditing && freeLayout && kind === 'parent' && !header && (item as RoadmapNode).children.length > 0 && (
-        <fieldset className="subs">
-          <legend>Sub-node layout</legend>
-          <label>Side{' '}
-            <select disabled={busy} value={(item as RoadmapNode).side ?? 'right'}
-              onChange={(e) => { const side = e.target.value as Side; void edit((r) => setSubLayout(r, item.id, { side })); }}>
-              {SIDES.map((s) => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
-            </select>
-          </label>
-          <label>Columns{' '}
-            <select disabled={busy} value={(item as RoadmapNode).cols ?? 1}
-              onChange={(e) => { const cols = Number(e.target.value); void edit((r) => setSubLayout(r, item.id, { cols })); }}>
-              {Array.from({ length: LIMITS.cols }, (_, i) => i + 1).map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
-          </label>
-          <button disabled={busy} onClick={() => void edit((r) => setSubLayout(r, item.id, {}))}>Re-arrange sub-nodes</button>
-          <small>Changing the side or columns re-arranges all of this node's sub-nodes; drag one to move it on its own.</small>
-        </fieldset>
+      {roadmapEditing && kind === 'parent' && !header && (
+        <>
+          <fieldset className="subs">
+            <legend>Sub-nodes</legend>
+            <label>Columns{' '}
+              <select disabled={busy} value={(item as RoadmapNode).cols ?? 1}
+                onChange={(e) => { const cols = Number(e.target.value); void edit((r) => setCols(r, item.id, cols)); }}>
+                {Array.from({ length: LIMITS.cols }, (_, i) => i + 1).map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </label>
+            <small>Sub-nodes sit to the right of the node, filling each row from left to right, then down.</small>
+          </fieldset>
+          <form className="stack" onSubmit={saveNote} onInput={touch}>
+            <label>Note (shown on the left of this node)
+              <textarea readOnly={busy} name="note" rows={3} maxLength={LIMITS.note} defaultValue={(item as RoadmapNode).note ?? ''} />
+            </label>
+            <button disabled={busy}>Save note</button>
+          </form>
+          {(item as RoadmapNode).children.length > 1 && <SubNodeOrder node={item as RoadmapNode} edit={edit} disabled={busy} />}
+        </>
       )}
       {!header && <fieldset className="status">
         <legend>Status</legend>
