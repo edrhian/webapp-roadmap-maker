@@ -30,7 +30,11 @@ const bundleSchema = z.object({
 // An empty tag list is left out of files (the reader defaults it), so a roadmap without tags is exactly
 // as large as it was before tags existed and a backup that was restorable stays restorable.
 // Raw stored rows may predate tags (or be damaged), so only a real empty array is dropped.
-const slim = (r: Roadmap) => (Array.isArray(r.tags) && r.tags.length === 0 ? { ...r, tags: undefined } : r);
+const slim = (r: Roadmap) => ({
+  ...r,
+  ...(Array.isArray(r.tags) && r.tags.length === 0 ? { tags: undefined } : {}),
+  ...(Array.isArray(r.notes) && r.notes.length === 0 ? { notes: undefined } : {}),
+});
 
 export const exportJson = (roadmaps: Roadmap[], backup?: Backup, omitted?: number) =>
   JSON.stringify({ format: backup || omitted ? PARTIAL : FULL, backup, omitted: omitted || undefined, roadmaps: roadmaps.map(slim) }, null, 2);
@@ -50,7 +54,7 @@ function withRoomyId(x: any): any {
   return idBytes(x.id) < idBytes(UUID_SIZED) ? { ...x, id: UUID_SIZED } : x;
 }
 
-const mapList = (v: unknown, f: (x: any) => any) => (Array.isArray(v) ? v.map(f) : v);
+const mapList = (v: unknown, f: (x: any) => any) => (Array.isArray(v) ? Array.from(v, f) : v);
 
 function roomyItem(item: any): any {
   if (!item || typeof item !== 'object') return item;
@@ -62,7 +66,7 @@ function roomyItem(item: any): any {
  * and after restoring has given it new (UUID) ids. Within the limit means it can be restored.
  */
 export function restorableBytes(r: Roadmap): number {
-  const roomy = { ...withRoomyId(r), nodes: mapList(r.nodes, roomyItem) } as Roadmap;
+  const roomy = { ...withRoomyId(r), nodes: mapList(r.nodes, roomyItem), notes: mapList(r.notes, withRoomyId) } as Roadmap;
   return byteLength(exportJson([roomy], LARGEST_BACKUP, MAX_OMITTED));
 }
 
@@ -186,12 +190,12 @@ export function parseBundle(raw: string): Bundle {
   return { roadmaps: roadmaps.map(uniqueItemIds), backup, omitted };
 }
 
-/** Item and resource ids from a file are never trusted to be unique. */
+/** Item, note and resource ids from a file are never trusted to be unique. */
 function uniqueItemIds(r: Roadmap): Roadmap {
   const fresh = <T extends { resources: { id: string }[] }>(i: T) => ({
     ...i, id: newId(), resources: i.resources.map((x) => ({ ...x, id: newId() })),
   });
-  return { ...r, nodes: r.nodes.map((n) => ({ ...fresh(n), children: n.children.map(fresh) })) };
+  return { ...r, notes: r.notes.map((n) => ({ ...n, id: newId() })), nodes: r.nodes.map((n) => ({ ...fresh(n), children: n.children.map(fresh) })) };
 }
 
 export function resetProgress(r: Roadmap): Roadmap {

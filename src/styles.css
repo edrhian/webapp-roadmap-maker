@@ -4,7 +4,7 @@
   --bg: #fafaf8; --text: #1f2328; --muted: #5f6670; --surface: #fff; --field: #fff;
   --border: #c9ccd1; --line: #e3e4e6; --hr: #d5d7da; --hover: #f1f5f9; --track: #e9eaec;
   --inv-bg: #1f2328; --inv-fg: #fff; --danger: #b42318; --focus: #2563eb; --link: #1d4ed8; --add: #1d4ed8;
-  --ok: #15803d; --ok-fg: #15803d; --skip: #475569; --skip-fg: #475569; --wire-c: #3b82f6; --scrim: rgb(0 0 0 / .35);
+  --ok: #15803d; --ok-fg: #15803d; --skip: #475569; --skip-fg: #475569; --wire-c: #3b82f6; --scrim: rgb(0 0 0 / .35); --note-bg: #fef9c3; --note-bd: #eab308; --note-fg: #422006;
   --p-un-bg: #fcd34d; --p-un-bd: #92400e; --p-un-fg: #1f2328;
   --s-un-bg: #eff6ff; --s-un-bd: #3b82f6; --s-un-fg: #1f2328;
   --p-do-bg: #86efac; --p-do-bd: #166534; --p-do-fg: #1f2328;
@@ -19,7 +19,7 @@
   --bg: #0d1117; --text: #e6edf3; --muted: #9aa4b0; --surface: #161b22; --field: #0d1117;
   --border: #3d444d; --line: #30363d; --hr: #30363d; --hover: #21262d; --track: #21262d;
   --inv-bg: #e6edf3; --inv-fg: #0d1117; --danger: #f87171; --focus: #58a6ff; --link: #7db7ff; --add: #7db7ff;
-  --ok: #22c55e; --ok-fg: #4ade80; --skip: #64748b; --skip-fg: #9fb0c3; --wire-c: #60a5fa; --scrim: rgb(0 0 0 / .6);
+  --ok: #22c55e; --ok-fg: #4ade80; --skip: #64748b; --skip-fg: #9fb0c3; --wire-c: #60a5fa; --scrim: rgb(0 0 0 / .6); --note-bg: #3b3510; --note-bd: #a16207; --note-fg: #fde68a;
   --p-un-bg: #78350f; --p-un-bd: #f59e0b; --p-un-fg: #fef3c7;
   --s-un-bg: #172554; --s-un-bd: #60a5fa; --s-un-fg: #dbeafe;
   --p-do-bg: #14532d; --p-do-bd: #4ade80; --p-do-fg: #dcfce7;
@@ -197,3 +197,13 @@ fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; di
 .hint { color: var(--muted); font-size: .9rem; margin: 4px 0; }
 fieldset.subs label { display: inline-flex; align-items: center; gap: 4px; }
 fieldset.subs small { flex-basis: 100%; color: var(--muted); }
+
+/* Headers (title-only items on the path) and notes (free text off the path). */
+.node.header { background: var(--bg); border: 2px dashed var(--muted); color: var(--text); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; font-size: 1rem; min-width: 160px; padding: 10px 24px; }
+.node.header:hover { border-style: solid; }
+.note { display: block; width: 100%; height: 100%; box-sizing: border-box; text-align: left; padding: 8px 10px; background: var(--note-bg); border: 1px solid var(--note-bd); border-radius: 4px; color: var(--note-fg); font-size: .9rem; line-height: 1.3; overflow: hidden; white-space: pre-line; }
+.note .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.notes ul { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.notes .note { height: auto; min-height: 64px; }
+.notes .note .name { -webkit-line-clamp: 6; }
+.notetext { white-space: pre-wrap; overflow-wrap: anywhere; }

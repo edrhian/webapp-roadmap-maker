@@ -16,6 +16,8 @@ export const LIMITS = {
   title: 200,
   tags: 10,
   tag: 30,
+  notes: 50,
+  note: 500,
   cells: 2000, // free layout: positions are whole grid cells, 0..cells in each direction (20000px)
   offset: 100, // free layout: a sub-node's offset from its parent, in cells, -offset..offset
   cols: 4,
@@ -72,25 +74,48 @@ const offset = z.number().int().min(-LIMITS.offset).max(LIMITS.offset);
 const subNode = z.object({ ...item, dx: offset.optional(), dy: offset.optional(), children: z.array(z.never()).max(0).default([]) });
 const node = z.object({
   ...item,
+  // A header is a title-only item on the path: it can't hold a status, description, resources or sub-nodes.
+  kind: z.enum(['node', 'header']).optional(),
   x: cell.optional(),
   y: cell.optional(),
   side: z.enum(['right', 'left', 'top', 'bottom']).optional(),
   cols: z.number().int().min(1).max(LIMITS.cols).optional(),
   children: z.array(subNode).max(LIMITS.children).default([]),
-});
+}).transform((n) => (n.kind === 'header'
+  ? { ...n, description: '', resources: [], status: 'unstarted' as const, children: [], side: undefined, cols: undefined }
+  : n));
 
-// A v1 payload predates tags, so a `tags` key in one is an unknown field and is ignored, as before.
-const dropV1Tags = (v: unknown) =>
-  v && typeof v === 'object' && (v as { schemaVersion?: unknown }).schemaVersion === 1 ? { ...v, tags: undefined } : v;
+// A note is free text outside the path. x/y (grid cells) are only present once it was placed by dragging.
+const note = z.object({ id, text: z.string().trim().min(1).max(LIMITS.note), x: cell.optional(), y: cell.optional() });
 
-export const roadmapSchema = z.preprocess(dropV1Tags, z.object({
-  // v1 files and stored rows (no tags) are accepted and come out as v2 with an empty tag list.
-  schemaVersion: z.union([z.literal(1), z.literal(2)]).transform(() => 2 as const),
+// Older payloads predate some keys (v1: tags; v1 and v2: notes), so those are unknown fields there and are ignored.
+// If normalising an older row fails, the row is passed on as unusable (null) so it shows up as damaged; it is
+// never handed to the v3 rules, which would read an ignored legacy field differently.
+const dropNewerKeys = (v: unknown): unknown => {
+  try { return dropNewerKeysUnsafe(v); } catch { return null; }
+};
+const dropNewerKeysUnsafe = (v: unknown) => {
+  const ver = v && typeof v === 'object' ? (v as { schemaVersion?: unknown }).schemaVersion : undefined;
+  if (ver !== 1 && ver !== 2) return v;
+  // Headers exist from v3 on: an older file's node `kind` is an unknown field and is ignored, as before.
+  const nodes = (v as { nodes?: unknown }).nodes;
+  // Array.from reads elements by index and ignores own `map`/`constructor` properties that structured cloning can
+  // leave on a stored array; it must not make this throw (that would fail the whole library read instead of just this row's validation).
+  const plain = Array.isArray(nodes)
+    ? Array.from(nodes, (n: unknown) => (n && typeof n === 'object' ? { ...n, kind: undefined } : n))
+    : nodes;
+  return { ...(v as object), nodes: plain, notes: undefined, ...(ver === 1 ? { tags: undefined } : {}) };
+};
+
+export const roadmapSchema = z.preprocess(dropNewerKeys, z.object({
+  // v1 (no tags) and v2 (no notes) files and stored rows are accepted and come out as v3.
+  schemaVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]).transform(() => 3 as const),
   id,
   title,
   description: text,
   tags,
   nodes: z.array(node).max(LIMITS.nodes).default([]),
+  notes: z.array(note).max(LIMITS.notes).default([]),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 }));
@@ -98,7 +123,9 @@ export const roadmapSchema = z.preprocess(dropV1Tags, z.object({
 export type Roadmap = z.infer<typeof roadmapSchema>;
 export type RoadmapNode = Roadmap['nodes'][number];
 export type SubNode = RoadmapNode['children'][number];
+export type Note = Roadmap['notes'][number];
 export type Item = RoadmapNode | SubNode;
+export const isHeader = (i: Item) => 'kind' in i && i.kind === 'header';
 export type Resource = Item['resources'][number];
 export type Status = Item['status'];
 
@@ -109,7 +136,10 @@ export function newItem(name: string): RoadmapNode {
   return { id: newId(), title: name, description: '', resources: [], status: 'unstarted', children: [] };
 }
 
+export const newHeader = (name: string): RoadmapNode => ({ ...newItem(name), kind: 'header' });
+export const newNote = (text: string): Note => ({ id: newId(), text });
+
 export function newRoadmap(name: string, description = ''): Roadmap {
   const t = now();
-  return { schemaVersion: 2, id: newId(), title: name, description, tags: [], nodes: [], createdAt: t, updatedAt: t };
+  return { schemaVersion: 3, id: newId(), title: name, description, tags: [], nodes: [], notes: [], createdAt: t, updatedAt: t };
 }
