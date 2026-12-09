@@ -193,7 +193,7 @@ dialog header .titleform input { flex: 1; min-width: 0; font-size: 1.1rem; font-
 .rescard { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .rescard.dragging { box-shadow: 0 2px 8px rgb(0 0 0 / .25); }
 .rescard .body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.rescard .body p { margin: 4px 0 0; color: var(--muted); font-size: .9rem; }
+.rescard .body p { white-space: pre-line; margin: 4px 0 0; color: var(--muted); font-size: .9rem; }
 .rescard form { flex: 1; min-width: 0; margin: 0; }
 .rescard .actions { display: flex; flex-direction: column; gap: 4px; }
 .subnodes { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }

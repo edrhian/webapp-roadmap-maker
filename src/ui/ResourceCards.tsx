@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { reorderById } from '../domain/logic';
 import { LIMITS, newId, safeUrl, type Item, type Resource } from '../domain/model';
 import { ExternalLink } from './common';
@@ -26,19 +26,20 @@ function readForm(form: HTMLFormElement, fail: (m: string) => void) {
   const url = raw ? safeUrl(raw) : undefined;
   if (!label) { fail('Give the resource a label.'); return null; }
   if (url === null) { fail('Use a full http:// or https:// link without a username or password.'); return null; }
-  return { label, url, note: String(f.get('note')) || undefined };
+  return { label, url, note: String(f.get('note')).replace(/\r\n?/g, '\n') || undefined };
 }
 
-function ResourceForm({ initial, submit, cancel, busy, track }: {
-  initial?: Resource; submit: (e: FormEvent<HTMLFormElement>) => void; cancel?: () => void; busy: boolean; track: Props['track'];
+function ResourceForm({ initial, submit, cancel, busy, track, gone }: {
+  gone?: boolean; initial?: Resource; submit: (e: FormEvent<HTMLFormElement>) => void; cancel?: () => void; busy: boolean; track: Props['track'];
 }) {
   return (
     <form className="stack" onSubmit={submit} onInput={track}>
       <input readOnly={busy} name="label" placeholder="Label" aria-label="Resource label" maxLength={LIMITS.title} defaultValue={initial?.label} />
       <input readOnly={busy} name="url" placeholder="https://… (optional)" aria-label="Resource link" maxLength={LIMITS.url} defaultValue={initial?.url} />
-      <input readOnly={busy} name="note" placeholder="Note (optional)" aria-label="Resource note" maxLength={LIMITS.text} defaultValue={initial?.note} />
+      <textarea readOnly={busy} name="note" rows={2} placeholder="Note (optional)" aria-label="Resource note" maxLength={LIMITS.text} defaultValue={initial?.note} />
+      {gone && <p role="alert">This resource was removed elsewhere (another tab?). Your text is kept here; it can't be saved. Copy it if you need it, then Cancel.</p>}
       <div className="toolbar">
-        <button className={initial ? 'primary' : undefined} disabled={busy}>{initial ? 'Save resource' : 'Add resource'}</button>
+        <button className={initial ? 'primary' : undefined} disabled={busy || gone}>{initial ? 'Save resource' : 'Add resource'}</button>
         {cancel && <button type="button" disabled={busy} onClick={cancel}>Cancel</button>}
       </div>
     </form>
@@ -50,8 +51,9 @@ export function ResourceCards({ item, editing, busy, change, once, track, forget
   // The resource being edited, with the values the form was opened with (a save is refused if they changed since).
   const [opened, setOpened] = useState<Resource | null>(null);
   const byId = new Map(item.resources.map((r) => [r.id, r]));
-  const editingId = opened && byId.has(opened.id) ? opened.id : null; // gone elsewhere: back to the add form
-  useEffect(() => { if (opened && !byId.has(opened.id)) setOpened(null); }, [item.resources]); // eslint-disable-line react-hooks/exhaustive-deps
+  const editingId = opened ? opened.id : null;
+  // Removed elsewhere while its form is open: keep the form (and what was typed) until Cancel, but it can't be saved.
+  const gone = !!opened && !byId.has(opened.id);
   const ids = item.resources.map((r) => r.id);
   const { shown, dragging, rowRef, grip } = useReorder(ids, (id, to, seen) => change((cur) => ({ resources: reorderById(cur.resources, id, to, seen) })), busy || !!editingId, item.resources);
 
@@ -82,14 +84,14 @@ export function ResourceCards({ item, editing, busy, change, once, track, forget
       <h3>Resources</h3>
       {!item.resources.length && <p>None yet.</p>}
       <div className="rescards">
-        {shown.map((id) => {
-          const r = byId.get(id);
+        {(gone && opened && !shown.includes(opened.id) ? [...shown, opened.id] : shown).map((id) => {
+          const r = byId.get(id) ?? (gone && opened?.id === id ? opened : undefined);
           if (!r) return null;
           return (
             <article key={id} ref={rowRef(id)} className={dragging === id ? 'rescard dragging' : 'rescard'}>
               {editing && !editingId && <button {...grip(id, r.label)} />}
               {editingId === id ? (
-                <ResourceForm initial={r} submit={(e) => save(id, e)} busy={busy} track={track}
+                <ResourceForm initial={r} gone={gone} submit={(e) => save(id, e)} busy={busy} track={track}
                   cancel={() => { setOpened(null); fail(''); }} />
               ) : (
                 <div className="body">
@@ -109,7 +111,7 @@ export function ResourceCards({ item, editing, busy, change, once, track, forget
       </div>
       {/* Always mounted (hidden while a card is being edited), so a half-typed new resource is kept. */}
       {editing && item.resources.length < LIMITS.resources && (
-        <div hidden={!!editingId}><ResourceForm submit={add} busy={busy} track={track} /></div>
+        <div hidden={!!editingId && !gone}><ResourceForm submit={add} busy={busy} track={track} /></div>
       )}
     </>
   );
