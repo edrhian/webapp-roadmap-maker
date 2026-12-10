@@ -24,13 +24,19 @@ The server reads the files from `dist` on every request and a build replaces the
    (or create a shortcut to it there).
 
 From the next sign-in the app is at http://127.0.0.1:47821 with no window. Double-click the shortcut to start it now.
-To undo it, delete the shortcut (that only prevents future starts). To stop the running server, in PowerShell:
+To undo it, delete the shortcut (that only prevents future starts). To stop the running server, first check what is
+listening on port 47821, in PowerShell:
 
-    Stop-Process -Id (Get-NetTCPConnection -LocalPort 47821 -State Listen).OwningProcess
+    $p = (Get-NetTCPConnection -LocalPort 47821 -State Listen).OwningProcess
+    (Get-CimInstance Win32_Process -Filter "ProcessId = $p").CommandLine
 
-This finds the program listening on port 47821, so it never touches other Node.js programs (check first with
-`Get-NetTCPConnection -LocalPort 47821 -State Listen` if you like). Signing out also stops it. Starting it twice
-is harmless: the second copy sees that the port is taken and exits. If you move the project folder, make the
+If the command line contains `scripts\serve.mjs` (or `scripts/serve.mjs`), stop it with:
+
+    Stop-Process -Id $p
+
+If it shows anything else, don't stop it: another program is using the port. Signing out also stops the server.
+
+Starting it twice is harmless: the second copy sees that the port is taken and exits. If you move the project folder, make the
 shortcut again. If nothing starts, run `npm run serve` to see why (usually no build yet, or Node.js is not on the
 PATH). Your roadmaps live in the browser, so none of this touches them.
 
