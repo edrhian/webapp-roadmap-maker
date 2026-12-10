@@ -14,21 +14,25 @@ server in `scripts/serve.mjs` (no extra packages, listens on 127.0.0.1 only, sam
     npm run build    # after each update of the code
     npm run serve    # http://127.0.0.1:47821
 
-New builds are picked up without restarting the server. The address matters: saved roadmaps belong to
-`http://127.0.0.1:47821`, so don't change the host or the port (a different address opens an empty library).
+The server reads the files from `dist` on every request and a build replaces them while it runs, so to update: stop the server, `npm run build`, then start it again (a failed build then never gets served). The address matters: saved roadmaps belong to `http://127.0.0.1:47821`, so don't change the host or the port (a different address opens an empty library).
 
 **Windows, start it by itself when you sign in** (no scripts to run):
 
-1. `npm run build` (once, and after each update).
+1. `npm run build` (once; for later updates see above).
 2. Press Win+R, type `shell:startup`, press Enter: your Startup folder opens.
 3. Right-click `scripts\windows\start-roadmaps.vbs` and drag it into that folder with "Create shortcuts here"
    (or create a shortcut to it there).
 
 From the next sign-in the app is at http://127.0.0.1:47821 with no window. Double-click the shortcut to start it now.
-To undo it, delete the shortcut. To stop the running server, end "Node.js JavaScript Runtime" in Task Manager (or
-sign out). Starting it twice is harmless: the second copy sees that the port is taken and exits. If you move the
-project folder, make the shortcut again. If nothing starts, run `npm run serve` to see why (usually no build yet, or
-Node.js is not on the PATH). Your roadmaps live in the browser, so none of this touches them.
+To undo it, delete the shortcut (that only prevents future starts). To stop the running server, in PowerShell:
+
+    Stop-Process -Id (Get-NetTCPConnection -LocalPort 47821 -State Listen).OwningProcess
+
+This finds the program listening on port 47821, so it never touches other Node.js programs (check first with
+`Get-NetTCPConnection -LocalPort 47821 -State Listen` if you like). Signing out also stops it. Starting it twice
+is harmless: the second copy sees that the port is taken and exits. If you move the project folder, make the
+shortcut again. If nothing starts, run `npm run serve` to see why (usually no build yet, or Node.js is not on the
+PATH). Your roadmaps live in the browser, so none of this touches them.
 
 ## Data format
 

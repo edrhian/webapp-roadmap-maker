@@ -1,5 +1,5 @@
 // Serves the built app (dist/) on 127.0.0.1 only. No dependencies: `npm run build`, then `npm run serve`.
-// The pages are read from disk on every request, so a new build is picked up without a restart.
+// The pages are read from disk on every request: stop the server before `npm run build` and start it again after.
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
