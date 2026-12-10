@@ -14,30 +14,47 @@ function Get-Instance {
   return $null
 }
 
-function Get-Listener {
-  Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+# Every listener on the port, on ANY address (a program bound to all addresses blocks this port too).
+function Get-Listeners {
+  @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
+}
+
+# Throws, changing nothing, if anything other than a Local Roadmaps server holds the port on any address.
+function Assert-PortNotForeign {
+  $listeners = Get-Listeners
+  if ($listeners.Count -eq 0) { return }
+  $found = Get-Instance
+  foreach ($listener in $listeners) {
+    if (-not $found -or [int]$found.pid -ne [int]$listener.OwningProcess) {
+      throw "Port $Port is used by another program (process $($listener.OwningProcess), address $($listener.LocalAddress)), not by this app. It was left alone. Close that program (for example 'npm start') and run this again."
+    }
+  }
 }
 
 # Stops the Local Roadmaps server that holds the port, wherever it was started from. Returns $true if one was
 # stopped. Throws if the port is held by anything else (which is left alone) or the server does not stop.
+# A launch that was already under way cannot outlive this: a server started by the launcher checks that the
+# launcher still exists, before and after it starts listening, and exits if it was removed (see serve.mjs), so
+# callers remove the launcher first.
 function Stop-Instance {
   $stopped = $false
-  # Several rounds: a launch that was already under way can start listening just after the first stop.
   for ($round = 0; $round -lt 4; $round++) {
-    $listener = Get-Listener
-    if (-not $listener) {
+    $listeners = Get-Listeners
+    if ($listeners.Count -eq 0) {
       if ($round -ge 1) { break }
-      Start-Sleep -Milliseconds 1500
+      Start-Sleep -Milliseconds 1500   # a launch just started may not be listening yet
       continue
     }
     $found = Get-Instance
-    if (-not $found -or [int]$found.pid -ne [int]$listener.OwningProcess) {
-      throw "Port $Port is used by another program (process $($listener.OwningProcess)), not by this app. It was left alone. Close that program (for example 'npm start') and run this again."
+    foreach ($listener in $listeners) {
+      if (-not $found -or [int]$found.pid -ne [int]$listener.OwningProcess) {
+        throw "Port $Port is used by another program (process $($listener.OwningProcess), address $($listener.LocalAddress)), not by this app. It was left alone. Close that program (for example 'npm start') and run this again."
+      }
     }
     Stop-Process -Id ([int]$found.pid) -Force
     $stopped = $true
-    for ($wait = 0; $wait -lt 20 -and (Get-Listener); $wait++) { Start-Sleep -Milliseconds 250 }
+    for ($wait = 0; $wait -lt 20 -and (Get-Listeners).Count -gt 0; $wait++) { Start-Sleep -Milliseconds 250 }
   }
-  if (Get-Listener) { throw "The server on port $Port did not stop." }
+  if ((Get-Listeners).Count -gt 0) { throw "The server on port $Port did not stop." }
   return $stopped
 }

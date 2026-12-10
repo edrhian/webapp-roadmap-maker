@@ -10,14 +10,18 @@ $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if (-not (Test-Path (Join-Path $repo 'dist\index.html'))) { throw 'There is no build yet. Run "npm run build" first.' }
 $node = (Get-Command node -ErrorAction Stop).Source
 
-# Free the port first: stops an earlier installation (from any folder) or a manual "npm run serve", but refuses,
-# without touching it, anything else that holds the port.
+$launcher = Join-Path ([Environment]::GetFolderPath('Startup')) 'roadmap-app.vbs'
+
+# 1. Refuse, before changing anything, if another program holds the port (on any address).
+Assert-PortNotForeign
+# 2. Remove an earlier launcher so it cannot start a server again, then stop the earlier server (from any folder,
+#    or a manual "npm run serve").
+if (Test-Path $launcher) { Remove-Item $launcher }
 $null = Stop-Instance
 
-$launcher = Join-Path ([Environment]::GetFolderPath('Startup')) 'roadmap-app.vbs'
 $script = @"
-' Starts the local roadmap server without a window. Created by scripts\windows\install-autostart.ps1.
-CreateObject("WScript.Shell").Run """$node"" ""$repo\scripts\serve.mjs""", 0, False
+' Starts the local roadmap server without a window (it exits by itself if this file is removed). Created by scripts\windows\install-autostart.ps1.
+CreateObject("WScript.Shell").Run """$node"" ""$repo\scripts\serve.mjs"" --launcher """ & WScript.ScriptFullName & """", 0, False
 "@
 Set-Content -Path $launcher -Value $script -Encoding Unicode   # UTF-16, so folder names with accents survive
 

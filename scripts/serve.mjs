@@ -58,6 +58,13 @@ export function createApp(root, port = PORT) {
 
 // Only start listening when run directly (`node scripts/serve.mjs`), not when imported by the tests.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  // Started by the Windows launcher (--launcher <its path>): stay only while that launcher exists, so removing it
+  // (uninstall) also cancels a launch that is still under way. Without the flag nothing changes.
+  const flag = process.argv.indexOf('--launcher');
+  const launcher = flag > 0 ? process.argv[flag + 1] : null;
+  const installed = () => !launcher || existsSync(launcher);
+  if (!installed()) process.exit(0);
+
   const root = fileURLToPath(new URL('../dist', import.meta.url));
   if (!existsSync(join(root, 'index.html'))) {
     console.error('There is no build yet. Run "npm run build" first.');
@@ -70,5 +77,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       : String(e));
     process.exit(1);
   });
-  server.listen(PORT, HOST, () => console.log(`Roadmaps: http://${HOST}:${PORT}`));
+  server.listen(PORT, HOST, () => {
+    if (!installed()) { server.close(); process.exit(0); } // removed while starting
+    console.log(`Roadmaps: http://${HOST}:${PORT}`);
+  });
 }

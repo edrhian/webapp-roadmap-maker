@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { request } from 'node:http';
+import { spawnSync } from 'node:child_process';
 import { IDENTITY_PATH, createApp } from '../scripts/serve.mjs';
 import { HEADERS } from '../scripts/config.mjs';
 
@@ -62,5 +63,13 @@ describe('local server', () => {
   });
   it('has no fallback page: unknown paths are 404', async () => {
     expect((await get('/nope')).status).toBe(404);
+  });
+});
+
+describe('started by a launcher that has been removed', () => {
+  it('exits at once without listening', () => {
+    const run = spawnSync(process.execPath, ['scripts/serve.mjs', '--launcher', join(tmpdir(), 'no-such-launcher.vbs')], { timeout: 10_000 });
+    expect(run.status).toBe(0);
+    expect(String(run.stdout)).not.toContain('Roadmaps:');
   });
 });
