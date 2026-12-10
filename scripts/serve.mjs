@@ -7,6 +7,8 @@ import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { HEADERS, HOST, PORT } from './config.mjs';
 
+export const IDENTITY_PATH = '/__local-roadmaps';
+
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
@@ -32,6 +34,12 @@ export function createApp(root, port = PORT) {
       try { path = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname); } catch { return send(400, 'Bad request'); }
       if (path.includes('\0') || path.includes('\\')) return send(400, 'Bad request');
       if (path.endsWith('/')) path += 'index.html';
+
+      // Who is listening here? The Windows install/uninstall scripts ask this instead of guessing from process
+      // command lines. Only a local caller with this server's own Host name can read it.
+      if (path === IDENTITY_PATH) {
+        return send(200, JSON.stringify({ app: 'local-roadmaps', pid: process.pid, root: base }), { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      }
 
       const file = join(base, path);
       if (file !== base && !file.startsWith(base + sep)) return send(404, 'Not found');

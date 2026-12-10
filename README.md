@@ -23,7 +23,10 @@ New builds are picked up without restarting the server. The address matters: sav
     npm run autostart:install                      # add "-- -DesktopShortcut" for a desktop link to the app
     npm run autostart:uninstall                    # remove it and stop the server
 
-If you move the project folder or change the Node.js installation, run the install again. Your roadmaps live in the
+There is one installation per Windows user. If you move the project folder or change the Node.js installation, run
+the install again from the new place: it stops the earlier server (found through the port, not the folder) and
+replaces the launcher, and only says "running" once the new server answers. If something else holds port 47821 (for
+example `npm start`), both scripts leave it alone and tell you; close it and run them again. Your roadmaps live in the
 browser, so uninstalling never touches them.
 
 - **Progress** = done / (total − skipped), rounded down. Each node and sub-node counts once.
