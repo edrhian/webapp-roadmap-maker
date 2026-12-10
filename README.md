@@ -6,6 +6,26 @@ Requires Node.js `^22.12.0 || ^24.0.0 || >=26.0.0`.
     npm start        # builds, then serves http://127.0.0.1:47821
     npm test
 
+## Everyday use (no `npm start` each time)
+
+`npm start` builds and serves in one go and is meant for development. For daily use, build once and run the small
+server in `scripts/serve.mjs` (no extra packages, listens on 127.0.0.1 only, same security headers as `vite preview`):
+
+    npm run build    # after each update of the code
+    npm run serve    # http://127.0.0.1:47821
+
+New builds are picked up without restarting the server. The address matters: saved roadmaps belong to
+`http://127.0.0.1:47821`, so don't change the host or the port (a different address opens an empty library).
+
+**Windows, start it by itself when you sign in** (no administrator rights; a hidden launcher in your Startup folder):
+
+    npm run build
+    npm run autostart:install                      # add "-- -DesktopShortcut" for a desktop link to the app
+    npm run autostart:uninstall                    # remove it and stop the server
+
+If you move the project folder or change the Node.js installation, run the install again. Your roadmaps live in the
+browser, so uninstalling never touches them.
+
 - **Progress** = done / (total − skipped), rounded down. Each node and sub-node counts once.
 - **New roadmap:** use "Create new roadmap" on the dashboard.
 - **Theme:** the button at the top right cycles System, Light and Dark (the choice is saved in this browser).

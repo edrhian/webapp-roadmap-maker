@@ -1,19 +1,9 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-// IndexedDB belongs to an origin (scheme + host + port). Keep these fixed, and
-// uncommon, so other local projects don't end up sharing this app's database.
-const server = { host: '127.0.0.1', port: 47821, strictPort: true };
+import { CSP, HEADERS, HOST, PORT } from './scripts/config.mjs';
 
-const CSP = [
-  "default-src 'none'",
-  "script-src 'self'",
-  "style-src 'self'",
-  "img-src 'self' data:",
-  "connect-src 'none'", // the app never talks to the network
-  "base-uri 'none'",
-  "form-action 'none'",
-].join('; ');
+const server = { host: HOST, port: PORT, strictPort: true };
 
 export default defineConfig(({ command }) => ({
   plugins: [
@@ -29,12 +19,6 @@ export default defineConfig(({ command }) => ({
   server,
   preview: {
     ...server,
-    headers: {
-      'Content-Security-Policy': `${CSP}; frame-ancestors 'none'`,
-      'X-Content-Type-Options': 'nosniff',
-      'X-Frame-Options': 'DENY',
-      'Referrer-Policy': 'no-referrer',
-      'Cross-Origin-Opener-Policy': 'same-origin',
-    },
+    headers: HEADERS,
   },
 }));

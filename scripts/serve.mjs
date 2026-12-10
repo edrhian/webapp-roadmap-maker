@@ -1,0 +1,66 @@
+// Serves the built app (dist/) on 127.0.0.1 only. No dependencies: `npm run build`, then `npm run serve`.
+// The pages are read from disk on every request, so a new build is picked up without a restart.
+import { createServer } from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { extname, join, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { HEADERS, HOST, PORT } from './config.mjs';
+
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.map': 'application/json; charset=utf-8',
+};
+
+/** Creates the server for the files in `root`. `port` is the port the Host header must name. */
+export function createApp(root, port = PORT) {
+  const base = resolve(root);
+  const hosts = new Set([`${HOST}:${port}`, `localhost:${port}`]);
+
+  return createServer(async (req, res) => {
+    const send = (status, body = '', extra = {}) => {
+      res.writeHead(status, { ...HEADERS, 'Cache-Control': 'no-cache', ...extra });
+      res.end(req.method === 'HEAD' ? undefined : body);
+    };
+    try {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, 'Method not allowed', { Allow: 'GET, HEAD' });
+      // Refuse other Host names (DNS rebinding: a web page pointing its own name at 127.0.0.1).
+      if (!hosts.has(String(req.headers.host).toLowerCase())) return send(421, 'Misdirected request');
+
+      let path;
+      try { path = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname); } catch { return send(400, 'Bad request'); }
+      if (path.includes('\0') || path.includes('\\')) return send(400, 'Bad request');
+      if (path.endsWith('/')) path += 'index.html';
+
+      const file = join(base, path);
+      if (file !== base && !file.startsWith(base + sep)) return send(404, 'Not found');
+      const info = await stat(file).catch(() => null);
+      if (!info?.isFile()) return send(404, 'Not found');
+
+      const type = TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream';
+      // Built assets have a hash in their name, so they never change under the same name.
+      const cache = path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
+      return send(200, await readFile(file), { 'Content-Type': type, 'Cache-Control': cache });
+    } catch {
+      return send(500, 'Server error');
+    }
+  });
+}
+
+// Only start listening when run directly (`node scripts/serve.mjs`), not when imported by the tests.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const root = fileURLToPath(new URL('../dist', import.meta.url));
+  if (!existsSync(join(root, 'index.html'))) {
+    console.error('There is no build yet. Run "npm run build" first.');
+    process.exit(1);
+  }
+  const server = createApp(root);
+  server.on('error', (e) => {
+    console.error(e.code === 'EADDRINUSE'
+      ? `Port ${PORT} is already in use (is the app already running?). It must be ${PORT}: saved roadmaps belong to this address.`
+      : String(e));
+    process.exit(1);
+  });
+  server.listen(PORT, HOST, () => console.log(`Roadmaps: http://${HOST}:${PORT}`));
+}
