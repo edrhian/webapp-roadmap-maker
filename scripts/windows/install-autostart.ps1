@@ -21,9 +21,10 @@ if (Test-Path $backup) {
   Remove-Item $backup
 }
 $previous = if (Test-Path $launcher) { [IO.File]::ReadAllBytes($launcher) } else { $null }
-# The server of the launcher being replaced (if it had a token): rollback only accepts that one.
+# The server of the launcher being replaced (if it had a token): rollback only accepts that one. The token is the
+# last argument of the generated line, so text earlier in it (a folder name) can't be mistaken for it.
 $oldToken = $null
-if ($previous -and ([Text.Encoding]::Unicode.GetString($previous) -match '--token ([\w-]+)')) { $oldToken = $Matches[1] }
+if ($previous -and ([Text.Encoding]::Unicode.GetString($previous) -match '--token ([\w-]+)", 0, False\s*$')) { $oldToken = $Matches[1] }
 # Proves, below, that the server answering is the one started by THIS launcher (not an older one that was
 # still starting, or one that used another Node).
 $token = [guid]::NewGuid().ToString()
@@ -81,8 +82,14 @@ CreateObject("WScript.Shell").Run """$node"" ""$repo\scripts\serve.mjs"" --launc
     if ($answer -and $answer.token -eq $token) { $running = $answer }
   }
   if (-not $running) { throw "The server did not start from the new launcher. Run 'npm run serve' to see why." }
-  Remove-Item $backup -ErrorAction SilentlyContinue
   $done = $true
+  # The saved copy must not outlive a successful install (the next run would take it for an interrupted one). If it
+  # cannot be deleted, make it a copy of the new launcher instead, so replaying it changes nothing.
+  try { Remove-Item $backup -ErrorAction Stop }
+  catch {
+    try { [IO.File]::WriteAllBytes($backup, [IO.File]::ReadAllBytes($launcher)) }
+    catch { Write-Warning "Installed, but the saved copy $backup could not be removed. Delete it by hand." }
+  }
 } catch {
   $reason = $_.Exception.Message
   throw "$reason $(Restore-Previous)".TrimEnd()
