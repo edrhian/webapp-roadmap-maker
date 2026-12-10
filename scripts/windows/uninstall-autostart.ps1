@@ -4,8 +4,9 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
 # Remove the launcher first, so nothing can start the server again while it is being stopped.
-$launcher = Join-Path ([Environment]::GetFolderPath('Startup')) 'roadmap-app.vbs'
-if (Test-Path $launcher) { Remove-Item $launcher }
+if (Test-Path $Launcher) { Remove-Item $Launcher }
+# Also drop a pending saved launcher (left by an install that was cut short), so no later install can bring it back.
+foreach ($leftover in @($Backup, "$Backup.tmp")) { if (Test-Path $leftover) { Remove-Item $leftover } }
 # Only a convenience: a failure here must not stop the server from being stopped.
 try {
   $link = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Roadmaps.url'

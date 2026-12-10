@@ -72,4 +72,11 @@ describe('started by a launcher that has been removed', () => {
     expect(run.status).toBe(0);
     expect(String(run.stdout)).not.toContain('Roadmaps:');
   });
+  it('also exits when the launcher file no longer carries its token (replaced by another installation)', () => {
+    const file = join(dir, 'other.vbs');
+    writeFileSync(file, Buffer.from('--token someone-else', 'utf16le'));
+    const run = spawnSync(process.execPath, ['scripts/serve.mjs', '--launcher', file, '--token', 'mine-123'], { timeout: 10_000 });
+    expect(run.status).toBe(0);
+    expect(String(run.stdout)).not.toContain('Roadmaps:');
+  });
 });

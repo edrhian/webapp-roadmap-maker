@@ -2,7 +2,7 @@
 // The pages are read from disk on every request, so a new build is picked up without a restart.
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { HEADERS, HOST, PORT } from './config.mjs';
@@ -58,11 +58,21 @@ export function createApp(root, port = PORT, token = null) {
 
 // Only start listening when run directly (`node scripts/serve.mjs`), not when imported by the tests.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  // Started by the Windows launcher (--launcher <its path>): stay only while that launcher exists, so removing it
-  // (uninstall) also cancels a launch that is still under way. Without the flag nothing changes.
+  // Started by the Windows launcher (--launcher <its path> --token <its token>): stay only while that very
+  // launcher is installed, i.e. the file exists AND still contains this token. Removing it (uninstall), or
+  // replacing it with another installation's, therefore also ends a launch that is still under way.
+  // Without the flags nothing changes.
   const flag = process.argv.indexOf('--launcher');
   const launcher = flag > 0 ? process.argv[flag + 1] : null;
-  const installed = () => !launcher || existsSync(launcher);
+  const at = process.argv.indexOf('--token');
+  const token = at > 0 && /^[\w-]{1,64}$/.test(process.argv[at + 1] ?? '') ? process.argv[at + 1] : null;
+  const installed = () => {
+    if (!launcher) return true;
+    try {
+      const text = readFileSync(launcher).toString('utf16le'); // throws when the file is gone
+      return !token || text.includes(`--token ${token}`);
+    } catch { return false; }
+  };
   if (!installed()) process.exit(0);
 
   const root = fileURLToPath(new URL('../dist', import.meta.url));
@@ -70,8 +80,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.error('There is no build yet. Run "npm run build" first.');
     process.exit(1);
   }
-  const at = process.argv.indexOf('--token');
-  const token = at > 0 && /^[\w-]{1,64}$/.test(process.argv[at + 1] ?? '') ? process.argv[at + 1] : null;
   const server = createApp(root, PORT, token);
   server.on('error', (e) => {
     console.error(e.code === 'EADDRINUSE'

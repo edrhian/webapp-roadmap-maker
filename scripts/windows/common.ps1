@@ -4,6 +4,10 @@
 # second copy of the project, or an unrelated Node program, is handled correctly.
 $Port = 47821
 $IdentityUrl = "http://127.0.0.1:$Port/__local-roadmaps"
+$Launcher = Join-Path ([Environment]::GetFolderPath('Startup')) 'roadmap-app.vbs'
+# While a replacement is under way the last working launcher is also kept here (outside Startup).
+$BackupDir = Join-Path $env:LOCALAPPDATA 'local-roadmaps'
+$Backup = Join-Path $BackupDir 'launcher.previous.vbs'
 
 # The answer of a Local Roadmaps server on the port ({ app, pid, root }), or $null.
 function Get-Instance {

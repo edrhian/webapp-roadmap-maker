@@ -12,17 +12,18 @@ $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if (-not (Test-Path (Join-Path $repo 'dist\index.html'))) { throw 'There is no build yet. Run "npm run build" first.' }
 $node = (Get-Command node -ErrorAction Stop).Source
 
-$launcher = Join-Path ([Environment]::GetFolderPath('Startup')) 'roadmap-app.vbs'
+$launcher = $Launcher; $backupDir = $BackupDir; $backup = $Backup
 # The last working launcher is also kept on disk (outside Startup) while a replacement is under way, so a run that
 # is cut short (window closed, power loss) is repaired by the next run. An empty file means "there was none".
-$backupDir = Join-Path $env:LOCALAPPDATA 'local-roadmaps'
-$backup = Join-Path $backupDir 'launcher.previous.vbs'
 if (Test-Path $backup) {
   $saved = [IO.File]::ReadAllBytes($backup)
   if ($saved.Length -gt 0) { [IO.File]::WriteAllBytes($launcher, $saved) } else { Remove-Item $launcher -ErrorAction SilentlyContinue }
   Remove-Item $backup
 }
 $previous = if (Test-Path $launcher) { [IO.File]::ReadAllBytes($launcher) } else { $null }
+# The server of the launcher being replaced (if it had a token): rollback only accepts that one.
+$oldToken = $null
+if ($previous -and ([Text.Encoding]::Unicode.GetString($previous) -match '--token ([\w-]+)')) { $oldToken = $Matches[1] }
 # Proves, below, that the server answering is the one started by THIS launcher (not an older one that was
 # still starting, or one that used another Node).
 $token = [guid]::NewGuid().ToString()
@@ -30,7 +31,12 @@ $token = [guid]::NewGuid().ToString()
 # 1. Refuse, before changing anything, if another program holds the port (on a conflicting address).
 Assert-PortNotForeign
 $null = New-Item -ItemType Directory -Force -Path $backupDir
-[IO.File]::WriteAllBytes($backup, $(if ($previous) { $previous } else { [byte[]]@() }))
+# Written whole to a temporary file, then renamed, so a half-written file can never count as a backup.
+# (An empty array must be passed through a variable: inline it would be enumerated away to $null.)
+$bytes = [byte[]]@()
+if ($previous) { $bytes = $previous }
+[IO.File]::WriteAllBytes("$backup.tmp", $bytes)
+Move-Item -Force -Path "$backup.tmp" -Destination $backup
 
 # Puts the last working setup back: drop the new launcher (its server then exits by itself), stop what is left of
 # it, restore the old launcher and start the old server again. Runs once; returns a sentence for the error message.
@@ -42,12 +48,12 @@ function Restore-Previous {
   if (-not $previous) { Remove-Item $backup -ErrorAction SilentlyContinue; return ($script:rolledBack = '') }
   [IO.File]::WriteAllBytes($launcher, $previous)
   Start-Process -FilePath 'wscript.exe' -ArgumentList "`"$launcher`""
-  # Say "restored" only once the OLD server answers (not the failed replacement).
+  # Say "restored" only once the OLD launcher's server answers (same token; none for a launcher without one).
   $back = $null
   for ($i = 0; $i -lt 40 -and -not $back; $i++) {
     Start-Sleep -Milliseconds 250
     $answer = Get-Instance
-    if ($answer -and $answer.token -ne $token) { $back = $answer }
+    if ($answer -and $answer.token -eq $oldToken) { $back = $answer }
   }
   Remove-Item $backup -ErrorAction SilentlyContinue
   if ($back) { return ($script:rolledBack = 'The previous start-up setup was restored and is running.') }
