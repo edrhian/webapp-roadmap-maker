@@ -15,8 +15,8 @@ const TYPES = {
   '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.map': 'application/json; charset=utf-8',
 };
 
-/** Creates the server for the files in `root`. `port` is the port the Host header must name. */
-export function createApp(root, port = PORT) {
+/** Creates the server for the files in `root`. `port` is the port the Host header must name; `token` (from the Windows installer) is repeated in the identity answer. */
+export function createApp(root, port = PORT, token = null) {
   const base = resolve(root);
   const hosts = new Set([`${HOST}:${port}`, `localhost:${port}`]);
 
@@ -38,7 +38,7 @@ export function createApp(root, port = PORT) {
       // Who is listening here? The Windows install/uninstall scripts ask this instead of guessing from process
       // command lines. Only a local caller with this server's own Host name can read it.
       if (path === IDENTITY_PATH) {
-        return send(200, JSON.stringify({ app: 'local-roadmaps', pid: process.pid, root: base }), { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        return send(200, JSON.stringify({ app: 'local-roadmaps', pid: process.pid, root: base, token }), { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       }
 
       const file = join(base, path);
@@ -70,7 +70,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.error('There is no build yet. Run "npm run build" first.');
     process.exit(1);
   }
-  const server = createApp(root);
+  const at = process.argv.indexOf('--token');
+  const token = at > 0 && /^[\w-]{1,64}$/.test(process.argv[at + 1] ?? '') ? process.argv[at + 1] : null;
+  const server = createApp(root, PORT, token);
   server.on('error', (e) => {
     console.error(e.code === 'EADDRINUSE'
       ? `Port ${PORT} is already in use (is the app already running?). It must be ${PORT}: saved roadmaps belong to this address.`

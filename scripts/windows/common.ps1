@@ -14,9 +14,11 @@ function Get-Instance {
   return $null
 }
 
-# Every listener on the port, on ANY address (a program bound to all addresses blocks this port too).
+# Listeners that conflict with the app's own bind (127.0.0.1): that address itself, or an all-addresses listener
+# (0.0.0.0, or :: which also takes IPv4). One on another address (a LAN address, ::1) does not block the port.
 function Get-Listeners {
-  @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
+  @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
+    Where-Object { $_.LocalAddress -in @('127.0.0.1', '0.0.0.0', '::') })
 }
 
 # Throws, changing nothing, if anything other than a Local Roadmaps server holds the port on any address.

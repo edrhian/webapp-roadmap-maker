@@ -25,7 +25,7 @@ New builds are picked up without restarting the server. The address matters: sav
 
 There is one installation per Windows user. If you move the project folder or change the Node.js installation, run
 the install again from the new place: it stops the earlier server (found through the port, not the folder) and
-replaces the launcher, and only says "running" once the new server answers. If something else holds port 47821 (for
+replaces the launcher, and only says "running" once the server started by the new launcher answers (it carries a one-time token). If anything fails, the previous launcher and server are put back. If something else holds port 47821 (for
 example `npm start`), both scripts leave it alone and tell you; close it and run them again.
 The launcher passes its own path to the server, which exits if that file is gone, so uninstalling also cancels a start that was still under way. Your roadmaps live in the
 browser, so uninstalling never touches them.

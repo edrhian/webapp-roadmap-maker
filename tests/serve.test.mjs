@@ -57,7 +57,7 @@ describe('local server', () => {
   it('says who it is, for the Windows scripts, and only to its own host names', async () => {
     const me = await get(IDENTITY_PATH);
     expect(me.status).toBe(200);
-    expect(JSON.parse(me.body)).toEqual({ app: 'local-roadmaps', pid: process.pid, root: join(dir, 'dist') });
+    expect(JSON.parse(me.body)).toEqual({ app: 'local-roadmaps', pid: process.pid, root: join(dir, 'dist'), token: null });
     expect(me.headers['cache-control']).toBe('no-store');
     expect((await get(IDENTITY_PATH, { host: 'evil.example' })).status).toBe(421);
   });
