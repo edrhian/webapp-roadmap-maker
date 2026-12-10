@@ -2,7 +2,8 @@
 # No administrator rights needed. Run from the project folder:  npm run autostart:install
 # Optional desktop link to the app:  npm run autostart:install -- -DesktopShortcut
 # There is one installation per Windows user: installing again (for example from a moved folder) replaces it.
-# If anything fails, the previous launcher (and server) is put back.
+# If anything fails, the previous launcher (and server) is put back. The desktop link is optional and never
+# makes a working installation fail.
 param([switch]$DesktopShortcut)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
@@ -49,14 +50,21 @@ CreateObject("WScript.Shell").Run """$node"" ""$repo\scripts\serve.mjs"" --launc
   if ($previous) {
     [IO.File]::WriteAllBytes($launcher, $previous)
     Start-Process -FilePath 'wscript.exe' -ArgumentList "`"$launcher`""
-    throw "$reason The previous start-up setup was restored."
+    # Say "restored" only once the old server answers again (a foreign listener, if any, is left untouched).
+    $back = $null
+    for ($i = 0; $i -lt 40 -and -not $back; $i++) { Start-Sleep -Milliseconds 250; $back = Get-Instance }
+    if ($back) { throw "$reason The previous start-up setup was restored and is running." }
+    throw "$reason The previous launcher was put back, but its server is not answering on port $Port. Run 'npm run serve' to see why."
   }
   throw $reason
 }
 
+# Only a convenience, so a failure here must not undo or fail an installation that already works.
 if ($DesktopShortcut) {
-  $link = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Roadmaps.url'
-  Set-Content -Path $link -Value "[InternetShortcut]`r`nURL=http://127.0.0.1:$Port/" -Encoding ASCII
+  try {
+    $link = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Roadmaps.url'
+    Set-Content -Path $link -Value "[InternetShortcut]`r`nURL=http://127.0.0.1:$Port/" -Encoding ASCII
+  } catch { Write-Warning "The desktop shortcut could not be created: $($_.Exception.Message)" }
 }
 Write-Host "Installed and running: http://127.0.0.1:$Port/  (starts by itself when you sign in)"
 Write-Host 'After updating the code, run "npm run build"; no restart is needed. If you move this folder or change Node, run this install again.'
