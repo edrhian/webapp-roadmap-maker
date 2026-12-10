@@ -2,8 +2,8 @@
 # No administrator rights needed. Run from the project folder:  npm run autostart:install
 # Optional desktop link to the app:  npm run autostart:install -- -DesktopShortcut
 # There is one installation per Windows user: installing again (for example from a moved folder) replaces it.
-# If anything fails, the previous launcher (and server) is put back. The desktop link is optional and never
-# makes a working installation fail.
+# If anything fails or the window is closed, the previous launcher (and server) is put back. The desktop link is
+# optional and never makes a working installation fail.
 param([switch]$DesktopShortcut)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
@@ -13,6 +13,15 @@ if (-not (Test-Path (Join-Path $repo 'dist\index.html'))) { throw 'There is no b
 $node = (Get-Command node -ErrorAction Stop).Source
 
 $launcher = Join-Path ([Environment]::GetFolderPath('Startup')) 'roadmap-app.vbs'
+# The last working launcher is also kept on disk (outside Startup) while a replacement is under way, so a run that
+# is cut short (window closed, power loss) is repaired by the next run. An empty file means "there was none".
+$backupDir = Join-Path $env:LOCALAPPDATA 'local-roadmaps'
+$backup = Join-Path $backupDir 'launcher.previous.vbs'
+if (Test-Path $backup) {
+  $saved = [IO.File]::ReadAllBytes($backup)
+  if ($saved.Length -gt 0) { [IO.File]::WriteAllBytes($launcher, $saved) } else { Remove-Item $launcher -ErrorAction SilentlyContinue }
+  Remove-Item $backup
+}
 $previous = if (Test-Path $launcher) { [IO.File]::ReadAllBytes($launcher) } else { $null }
 # Proves, below, that the server answering is the one started by THIS launcher (not an older one that was
 # still starting, or one that used another Node).
@@ -20,7 +29,32 @@ $token = [guid]::NewGuid().ToString()
 
 # 1. Refuse, before changing anything, if another program holds the port (on a conflicting address).
 Assert-PortNotForeign
+$null = New-Item -ItemType Directory -Force -Path $backupDir
+[IO.File]::WriteAllBytes($backup, $(if ($previous) { $previous } else { [byte[]]@() }))
 
+# Puts the last working setup back: drop the new launcher (its server then exits by itself), stop what is left of
+# it, restore the old launcher and start the old server again. Runs once; returns a sentence for the error message.
+$script:rolledBack = $null
+function Restore-Previous {
+  if ($null -ne $script:rolledBack) { return $script:rolledBack }
+  Remove-Item $launcher -ErrorAction SilentlyContinue
+  try { $null = Stop-Instance } catch { }   # a foreign listener, if any, is left untouched
+  if (-not $previous) { Remove-Item $backup -ErrorAction SilentlyContinue; return ($script:rolledBack = '') }
+  [IO.File]::WriteAllBytes($launcher, $previous)
+  Start-Process -FilePath 'wscript.exe' -ArgumentList "`"$launcher`""
+  # Say "restored" only once the OLD server answers (not the failed replacement).
+  $back = $null
+  for ($i = 0; $i -lt 40 -and -not $back; $i++) {
+    Start-Sleep -Milliseconds 250
+    $answer = Get-Instance
+    if ($answer -and $answer.token -ne $token) { $back = $answer }
+  }
+  Remove-Item $backup -ErrorAction SilentlyContinue
+  if ($back) { return ($script:rolledBack = 'The previous start-up setup was restored and is running.') }
+  return ($script:rolledBack = "The previous launcher was put back, but its server is not answering on port $Port. Run 'npm run serve' to see why.")
+}
+
+$done = $false
 try {
   # 2. Remove an earlier launcher so it cannot start a server again, then stop the earlier server (from any
   #    folder, or a manual "npm run serve").
@@ -28,11 +62,11 @@ try {
   $null = Stop-Instance
 
   # 3. Write the launcher, start it, and wait until the server it started answers with this token.
-  $script = @"
+  $vbs = @"
 ' Starts the local roadmap server without a window (it exits by itself if this file is removed). Created by scripts\windows\install-autostart.ps1.
 CreateObject("WScript.Shell").Run """$node"" ""$repo\scripts\serve.mjs"" --launcher """ & WScript.ScriptFullName & """ --token $token", 0, False
 "@
-  Set-Content -Path $launcher -Value $script -Encoding Unicode   # UTF-16, so folder names with accents survive
+  Set-Content -Path $launcher -Value $vbs -Encoding Unicode   # UTF-16, so folder names with accents survive
   Start-Process -FilePath 'wscript.exe' -ArgumentList "`"$launcher`""
   $running = $null
   for ($i = 0; $i -lt 40 -and -not $running; $i++) {
@@ -41,22 +75,13 @@ CreateObject("WScript.Shell").Run """$node"" ""$repo\scripts\serve.mjs"" --launc
     if ($answer -and $answer.token -eq $token) { $running = $answer }
   }
   if (-not $running) { throw "The server did not start from the new launcher. Run 'npm run serve' to see why." }
+  Remove-Item $backup -ErrorAction SilentlyContinue
+  $done = $true
 } catch {
   $reason = $_.Exception.Message
-  # Put the last working setup back: drop the new launcher (its server then exits by itself), stop what is
-  # left of it, restore the old launcher and start the old server again.
-  Remove-Item $launcher -ErrorAction SilentlyContinue
-  try { $null = Stop-Instance } catch { }
-  if ($previous) {
-    [IO.File]::WriteAllBytes($launcher, $previous)
-    Start-Process -FilePath 'wscript.exe' -ArgumentList "`"$launcher`""
-    # Say "restored" only once the old server answers again (a foreign listener, if any, is left untouched).
-    $back = $null
-    for ($i = 0; $i -lt 40 -and -not $back; $i++) { Start-Sleep -Milliseconds 250; $back = Get-Instance }
-    if ($back) { throw "$reason The previous start-up setup was restored and is running." }
-    throw "$reason The previous launcher was put back, but its server is not answering on port $Port. Run 'npm run serve' to see why."
-  }
-  throw $reason
+  throw "$reason $(Restore-Previous)".TrimEnd()
+} finally {
+  if (-not $done) { $null = Restore-Previous }   # also when stopped with Ctrl+C
 }
 
 # Only a convenience, so a failure here must not undo or fail an installation that already works.

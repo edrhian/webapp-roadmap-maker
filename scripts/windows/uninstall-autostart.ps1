@@ -6,8 +6,11 @@ $ErrorActionPreference = 'Stop'
 # Remove the launcher first, so nothing can start the server again while it is being stopped.
 $launcher = Join-Path ([Environment]::GetFolderPath('Startup')) 'roadmap-app.vbs'
 if (Test-Path $launcher) { Remove-Item $launcher }
-$link = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Roadmaps.url'
-if (Test-Path $link) { Remove-Item $link }
+# Only a convenience: a failure here must not stop the server from being stopped.
+try {
+  $link = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Roadmaps.url'
+  if (Test-Path $link) { Remove-Item $link }
+} catch { Write-Warning "The desktop shortcut could not be removed: $($_.Exception.Message)" }
 
 $was = Stop-Instance
 if ($was) { Write-Host 'Removed. The app no longer starts with Windows, and the running server was stopped.' }
