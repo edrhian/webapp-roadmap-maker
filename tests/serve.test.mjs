@@ -3,8 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { request } from 'node:http';
-import { spawnSync } from 'node:child_process';
-import { IDENTITY_PATH, createApp } from '../scripts/serve.mjs';
+import { createApp } from '../scripts/serve.mjs';
 import { HEADERS } from '../scripts/config.mjs';
 
 let dir, server, port;
@@ -54,29 +53,7 @@ describe('local server', () => {
     expect((await get('/', { host: 'evil.example' })).status).toBe(421);
     expect((await get('/', { host: `localhost:${port}` })).status).toBe(200);
   });
-  it('says who it is, for the Windows scripts, and only to its own host names', async () => {
-    const me = await get(IDENTITY_PATH);
-    expect(me.status).toBe(200);
-    expect(JSON.parse(me.body)).toEqual({ app: 'local-roadmaps', pid: process.pid, root: join(dir, 'dist'), token: null });
-    expect(me.headers['cache-control']).toBe('no-store');
-    expect((await get(IDENTITY_PATH, { host: 'evil.example' })).status).toBe(421);
-  });
   it('has no fallback page: unknown paths are 404', async () => {
     expect((await get('/nope')).status).toBe(404);
-  });
-});
-
-describe('started by a launcher that has been removed', () => {
-  it('exits at once without listening', () => {
-    const run = spawnSync(process.execPath, ['scripts/serve.mjs', '--launcher', join(tmpdir(), 'no-such-launcher.vbs')], { timeout: 10_000 });
-    expect(run.status).toBe(0);
-    expect(String(run.stdout)).not.toContain('Roadmaps:');
-  });
-  it('also exits when the launcher file no longer carries its token (replaced by another installation)', () => {
-    const file = join(dir, 'other.vbs');
-    writeFileSync(file, Buffer.from('--token someone-else', 'utf16le'));
-    const run = spawnSync(process.execPath, ['scripts/serve.mjs', '--launcher', file, '--token', 'mine-123'], { timeout: 10_000 });
-    expect(run.status).toBe(0);
-    expect(String(run.stdout)).not.toContain('Roadmaps:');
   });
 });
