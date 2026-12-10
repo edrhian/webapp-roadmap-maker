@@ -11,6 +11,11 @@ $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if (-not (Test-Path (Join-Path $repo 'dist\index.html'))) { throw 'There is no build yet. Run "npm run build" first.' }
 $node = (Get-Command node -ErrorAction Stop).Source
+# Windows expands %NAME% inside the command line a launcher runs, so a path with a percent sign could start a different
+# folder than the one written here. Such paths are refused instead of guessed at.
+foreach ($path in @($repo, $node)) {
+  if ($path.Contains('%')) { throw "The path '$path' contains a percent sign, which the Windows launcher would expand. Move the project (or Node.js) to a path without one." }
+}
 
 $launcher = $Launcher; $backupDir = $BackupDir; $backup = $Backup
 # The last working launcher is also kept on disk (outside Startup) while a replacement is under way, so a run that
@@ -87,8 +92,14 @@ CreateObject("WScript.Shell").Run """$node"" ""$repo\scripts\serve.mjs"" --launc
   # cannot be deleted, make it a copy of the new launcher instead, so replaying it changes nothing.
   try { Remove-Item $backup -ErrorAction Stop }
   catch {
-    try { [IO.File]::WriteAllBytes($backup, [IO.File]::ReadAllBytes($launcher)) }
-    catch { Write-Warning "Installed, but the saved copy $backup could not be removed. Delete it by hand." }
+    try {
+      # Published whole (temporary file, then rename), so a failure leaves the existing saved copy intact.
+      [IO.File]::WriteAllBytes("$backup.tmp", [IO.File]::ReadAllBytes($launcher))
+      Move-Item -Force -Path "$backup.tmp" -Destination $backup
+    } catch {
+      Remove-Item "$backup.tmp" -ErrorAction SilentlyContinue
+      Write-Warning "Installed, but the saved copy $backup could not be removed. Delete it by hand."
+    }
   }
 } catch {
   $reason = $_.Exception.Message
