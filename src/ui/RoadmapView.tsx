@@ -53,7 +53,7 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
     <>
       <div className="toolbar">
         <a className="button" href="#/">← All roadmaps</a>
-        <button onClick={() => setEditing(!editing)} aria-pressed={editing}>{editing ? 'Finish editing' : 'Edit roadmap'}</button>
+        <button onClick={() => setEditing(!editing)} aria-pressed={editing}>{editing ? 'Change to view mode' : 'Change to edit mode'}</button>
         <button onClick={() => download([roadmap], `${slug(roadmap.title)}.roadmap.json`)}>Export</button>
         <button className="danger end" onClick={remove}>Delete roadmap</button>
       </div>
@@ -96,10 +96,10 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
       {editing && !roadmap.nodes.length && (
         <p><button className="primary" onClick={() => void add('node', '')}>+ Add node</button></p>
       )}
-      {!roadmap.nodes.length && !editing && <p>This roadmap is empty. Choose “Edit roadmap”, then “+ Add node”.</p>}
+      {!roadmap.nodes.length && !editing && <p>This roadmap is empty. Choose “Change to edit mode”, then “+ Add node”.</p>}
 
       {item && (
-        <ItemPanel key={item.id} item={item} edit={edit} onClose={() => setSelected(null)}
+        <ItemPanel key={item.id} item={item} edit={edit} onClose={() => setSelected(null)} onOpen={setSelected}
           roadmapEditing={editing} startEditing={justAdded === item.id}
           kind={roadmap.nodes.some((n) => n.id === item.id) ? 'parent' : 'sub'}
           onAdd={(k) => add(k, item.id)} move={canMove(roadmap, item.id)} />

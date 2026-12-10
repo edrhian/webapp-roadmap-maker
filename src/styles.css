@@ -172,10 +172,6 @@ fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; di
 .node.header:hover { border-style: solid; }
 
 /* Sub-node order list in the node panel: a 6-dot handle per row. */
-fieldset.order ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-fieldset.order li { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
-fieldset.order li.dragging { box-shadow: 0 2px 8px rgb(0 0 0 / .25); }
-fieldset.order .name { overflow-wrap: anywhere; }
 .grip { flex: none; width: 22px; height: 28px; padding: 0; cursor: grab; touch-action: none; border: 0; background-color: transparent; background-repeat: no-repeat; background-image: radial-gradient(circle at 6px 6px, var(--muted) 2px, transparent 2.5px),radial-gradient(circle at 16px 6px, var(--muted) 2px, transparent 2.5px),radial-gradient(circle at 6px 14px, var(--muted) 2px, transparent 2.5px),radial-gradient(circle at 16px 14px, var(--muted) 2px, transparent 2.5px),radial-gradient(circle at 6px 22px, var(--muted) 2px, transparent 2.5px),radial-gradient(circle at 16px 22px, var(--muted) 2px, transparent 2.5px); }
 .grip:active { cursor: grabbing; }
 .grip:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
@@ -183,3 +179,25 @@ fieldset.order .name { overflow-wrap: anywhere; }
 
 /* Path nodes fill their column, so the spine, the note link and the sub-node link all meet the card edges. */
 .rnode .slot, .rnode .node { width: 100%; max-width: none; }
+
+/* Side panel: title as the heading, compact status, resource cards, sub-node list. */
+dialog header .titleform { display: flex; gap: 8px; flex: 1; min-width: 0; margin-right: 8px; }
+dialog header .titleform input { flex: 1; min-width: 0; font-size: 1.1rem; font-weight: 600; }
+.editopts { display: grid; gap: 8px; margin: 12px 0; padding: 10px; border: 1px dashed var(--line); border-radius: 8px; }
+.editopts .toolbar { margin: 0; }
+.status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0; }
+.status > span { font-size: .85rem; color: var(--muted); margin-right: 2px; }
+.status button { padding: 2px 10px; font-size: .85rem; }
+.status small { flex-basis: auto; font-size: .8rem; }
+.rescards { display: grid; gap: 8px; margin: 8px 0; }
+.rescard { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.rescard.dragging { box-shadow: 0 2px 8px rgb(0 0 0 / .25); }
+.rescard .body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rescard .body p { white-space: pre-line; margin: 4px 0 0; color: var(--muted); font-size: .9rem; }
+.rescard form { flex: 1; min-width: 0; margin: 0; }
+.rescard .actions { display: flex; flex-direction: column; gap: 4px; }
+.subnodes { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+ol.order { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
+ol.order li { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; }
+ol.order li.dragging { box-shadow: 0 2px 8px rgb(0 0 0 / .25); }
+ol.order .name { overflow-wrap: anywhere; }
