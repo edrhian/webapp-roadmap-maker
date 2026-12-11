@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { isHeader, newHeader, newItem, newRoadmap, roadmapSchema, safeUrl, LIMITS, type Status } from '../src/domain/model';
 import { addNodeAfter, allTags, reorderById, canMove, hasTags, moveItem, addSubNode, parseTags, progress, reorderSubNodes, setCols, setNote } from '../src/domain/logic';
 import { exportJson, exportParts, checkSelection, mergeFiles, missingParts, parseBundle, rawJson, parseImport, resetProgress, restorableBytes } from '../src/domain/transfer';
-import { V3_MAX_NODES, V3_MAX_NOTES } from '../src/domain/migrate';
 import { sampleRoadmap } from '../src/data/sample';
 import { LibraryChangedError, UNCOMPARABLE, canStore, db, deleteDamaged, planImport, editRoadmap, importRoadmaps, listRoadmaps, saveRoadmap, snapshotMatches } from '../src/data/db';
 
@@ -312,11 +311,10 @@ describe('adding nodes', () => {
   });
 });
 
-describe('raw v1 rows', () => {
-  const v1 = () => { const { tags: _t, ...old } = newRoadmap('old'); return { ...old, schemaVersion: 1 } as never; };
-  it('can be sized, compared and replaced like any other row', async () => {
+describe('stored rows', () => {
+  it('can be sized and compared', async () => {
     await db.roadmaps.clear();
-    const row = v1();
+    const row = newRoadmap('old');
     await db.roadmaps.put(row);
     expect(restorableBytes(row)).toBeGreaterThan(0);
     const [seen] = await snapshotMatches([row]);
@@ -358,27 +356,10 @@ describe('moving items', () => {
   });
 });
 
-describe('tags and schema v2', () => {
-  it('migrates a v1 roadmap (no tags) to v2 with an empty tag list', () => {
-    const { schemaVersion: _v, tags: _t, ...v2 } = newRoadmap('old');
-    const parsed = roadmapSchema.parse({ ...v2, schemaVersion: 1 });
-    expect(parsed.schemaVersion).toBe(4);
-    expect(parsed.tags).toEqual([]);
-    // An old backup file: same bundle, but roadmaps without tags at version 1.
-    const file = JSON.parse(exportJson([newRoadmap('old file')]));
-    file.roadmaps = file.roadmaps.map(({ tags: _x, ...rest }: Record<string, unknown>) => ({ ...rest, schemaVersion: 1 }));
-    const [imported] = parseImport(JSON.stringify(file));
-    expect([imported.title, imported.schemaVersion, imported.tags]).toEqual(['old file', 4, []]);
-  });
-  it('ignores a stray tags key in a v1 payload, as the old reader did', () => {
-    const { tags: _t, ...rest } = newRoadmap('odd');
-    const parsed = roadmapSchema.parse({ ...rest, schemaVersion: 1, tags: { not: 'a list' } });
-    expect(parsed.tags).toEqual([]);
-    expect(roadmapSchema.safeParse({ ...rest, schemaVersion: 2, tags: { not: 'a list' } }).success).toBe(false);
-  });
+describe('tags and schema version', () => {
   it('rejects unknown versions, too many, too long, duplicate and control-character tags', () => {
     const base = newRoadmap('t');
-    expect(roadmapSchema.safeParse({ ...base, schemaVersion: 5 }).success).toBe(false);
+    for (const version of [1, 2, 3, 5]) expect(roadmapSchema.safeParse({ ...base, schemaVersion: version }).success, String(version)).toBe(false); // only the current version
     expect(roadmapSchema.safeParse({ ...base, tags: Array.from({ length: LIMITS.tags + 1 }, (_, i) => `t${i}`) }).success).toBe(false);
     expect(roadmapSchema.safeParse({ ...base, tags: ['x'.repeat(LIMITS.tag + 1)] }).success).toBe(false);
     expect(roadmapSchema.safeParse({ ...base, tags: ['Web', 'web'] }).success).toBe(false);
@@ -386,14 +367,6 @@ describe('tags and schema v2', () => {
     expect(roadmapSchema.safeParse({ ...base, tags: ['a,b'] }).success).toBe(false);
     expect(roadmapSchema.safeParse({ ...base, tags: ['a   b\n c'] }).data?.tags).toEqual(['a b c']);
     expect(roadmapSchema.safeParse({ ...base, tags: ['  web  '] }).data?.tags).toEqual(['web']);
-  });
-  it('reads a row stored before tags existed', async () => {
-    await db.roadmaps.clear();
-    const { tags: _t, ...old } = newRoadmap('stored v1');
-    await db.roadmaps.put({ ...old, schemaVersion: 1 } as never);
-    const { valid, damaged } = await listRoadmaps();
-    expect([valid.length, damaged.length, valid[0].schemaVersion, valid[0].tags]).toEqual([1, 0, 4, []]);
-    await db.roadmaps.clear();
   });
   it('keeps every stored tag exactly through the editor (join, then parse)', () => {
     const stored = roadmapSchema.parse({ ...newRoadmap('rt'), tags: ['  two   words ', 'Ünï', 'a b', 'İstanbul', 'x'.repeat(LIMITS.tag)] }).tags;
@@ -504,64 +477,8 @@ describe('linear layout (schema v4)', () => {
     expect(list.map((x) => x.id)).toEqual(['a', 'b', 'c']); // the input is not mutated
   });
 
-  it('migrates v3 free-layout roadmaps: layout keys dropped, floating notes go to the nearest node', () => {
-    const r = base();
-    const ids = r.nodes.map((n) => n.id);
-    const v3 = {
-      ...r, schemaVersion: 3,
-      nodes: [
-        { ...r.nodes[0], x: 10, y: 10, side: 'left', cols: 2, children: [{ ...newItem('s'), dx: 3, dy: 4, children: [] }] },
-        { ...r.nodes[1], x: 10, y: 80 },
-        { ...r.nodes[2], x: 10, y: 150 },
-      ],
-      notes: [
-        { id: 'n1', text: 'near b', x: 12, y: 85 },
-        { id: 'n2', text: 'also near b', x: 12, y: 86 }, // b is taken: c (64 away) beats a (76 away)
-        { id: 'n3', text: 'unplaced' },
-      ],
-    };
-    const out = roadmapSchema.parse(v3);
-    expect(out.schemaVersion).toBe(4);
-    expect(out.nodes.map((n) => n.id)).toEqual(ids);
-    expect(JSON.stringify(out)).not.toMatch(/"(x|y|side|dx|dy)":/);
-    expect(out.nodes[0].cols).toBe(2);
-    expect(out.nodes[1].note).toBe('near b');
-    expect(out.nodes[2].note).toBe('also near b');
-    expect(out.nodes[0].note).toBe('unplaced'); // never placed: the first node still without a note
-    expect('notes' in out).toBe(false);
-  });
-
-  it('appends overflow notes to the nearest node, skips headers, and drops notes when nothing can hold them', () => {
-    const r = newRoadmap('r');
-    r.nodes = [{ ...newItem('only'), x: 0, y: 0 } as never, newHeader('H')];
-    const withNotes = (notes: unknown[]) => roadmapSchema.parse({ ...r, schemaVersion: 3, notes });
-    const two = withNotes([{ id: 'a', text: 'first', x: 1, y: 1 }, { id: 'b', text: 'second' }]);
-    expect(two.nodes[0].note).toBe('first\n\nsecond');
-    expect(two.nodes[1].note).toBeUndefined();
-    const long = withNotes([{ id: 'a', text: 'x'.repeat(400) }, { id: 'b', text: 'y'.repeat(400) }]);
-    expect(long.nodes[0].note!.length).toBe(LIMITS.note);
-    const onlyHeaders = roadmapSchema.parse({ ...newRoadmap('h'), schemaVersion: 3, nodes: [newHeader('H')], notes: [{ id: 'a', text: 'lost' }] });
-    expect(onlyHeaders.nodes[0].note).toBeUndefined();
-  });
-
-  it('ignores node notes, kinds and tags in older files, and leaves v4 rows alone', () => {
-    const r = base();
-    const old = { ...r, schemaVersion: 2, nodes: [{ ...newItem('legacy'), status: 'done', description: 'keep', kind: 'header' }] };
-    const [n] = roadmapSchema.parse(old).nodes;
-    expect([n.kind, n.status, n.description]).toEqual([undefined, 'done', 'keep']);
-    const v1 = roadmapSchema.parse({ ...old, schemaVersion: 1, tags: ['dropped'], nodes: [{ ...old.nodes[0], kind: 42 }] });
-    expect([v1.tags, v1.nodes[0].status]).toEqual([[], 'done']);
-    const fresh = roadmapSchema.parse({ ...r, nodes: [{ ...r.nodes[0], note: 'kept', cols: 2 }] });
-    expect([fresh.nodes[0].note, fresh.nodes[0].cols]).toEqual(['kept', 2]);
-  });
-
-  it('survives odd legacy arrays and refuses non-object rows without throwing', () => {
-    const r = base();
-    const odd: any = [{ ...newItem('a') }];
-    odd.map = 5; odd.constructor = 5; // own properties structured cloning can leave on a stored array
-    expect(roadmapSchema.safeParse({ ...r, schemaVersion: 3, nodes: odd, notes: [{ id: 'x', text: 'n' }] }).success).toBe(true);
+  it('refuses non-object rows', () => {
     for (const bad of [null, 5, 'x', []]) expect(roadmapSchema.safeParse(bad).success).toBe(false);
-    expect(roadmapSchema.safeParse({ ...r, schemaVersion: 3, notes: 5 }).success).toBe(true); // junk notes are ignored
   });
 
   it('keeps note text and column counts through export and import', () => {
@@ -569,17 +486,5 @@ describe('linear layout (schema v4)', () => {
     r.nodes[0] = { ...r.nodes[0], note: 'hello', cols: 3 };
     const [back] = parseImport(exportJson([r]));
     expect([back.nodes[0].note, back.nodes[0].cols]).toEqual(['hello', 3]);
-  });
-
-  it('ignores a legacy node `note`, and does no note work for oversized v3 inputs', () => {
-    expect([V3_MAX_NODES, V3_MAX_NOTES]).toEqual([LIMITS.nodes, 50]); // kept in step with the schema limits
-    const r = base();
-    const legacy = roadmapSchema.parse({ ...r, schemaVersion: 3, nodes: r.nodes.map((n) => ({ ...n, note: { not: 'text' } })) });
-    expect(legacy.nodes.every((n) => n.note === undefined)).toBe(true);
-    const many = Array.from({ length: V3_MAX_NODES + 1 }, () => newItem('n'));
-    expect(roadmapSchema.safeParse({ ...r, schemaVersion: 3, nodes: many, notes: [{ id: 'a', text: 't', x: 1, y: 1 }] }).success).toBe(false);
-    const notes = Array.from({ length: V3_MAX_NOTES + 1 }, (_, i) => ({ id: 'n' + i, text: 't' }));
-    expect(roadmapSchema.safeParse({ ...r, schemaVersion: 3, notes }).success).toBe(false);
-    expect(roadmapSchema.safeParse({ ...r, schemaVersion: 3, notes: notes.slice(0, V3_MAX_NOTES) }).success).toBe(true);
   });
 });

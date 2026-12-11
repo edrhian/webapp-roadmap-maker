@@ -50,4 +50,10 @@ Node.js is not on the PATH). Your roadmaps live in the browser, so none of this 
 
 ## Data format
 
-Roadmaps are saved as schema version 4. Version 1 to 3 backups and rows already stored in the browser are still read and become version 4 the next time they are saved. The old free layout (positions, sub-node sides and offsets) is dropped, and a version 3 roadmap's floating notes are attached to nodes, one per node: each goes to the node nearest its saved position, or to the first node without a note if it was never placed; extra notes are appended to the nearest node's note (truncated at 500 characters), and notes in a roadmap with no nodes to hold them are dropped. Files exported by this version cannot be imported by an older build of the app, and an older build that opens this browser's data would wrongly list version 4 roadmaps as damaged (it asks before deleting anything; decline). An older build that saves a roadmap also drops notes, headers and columns. Replace has a related catch in any build: replacing a stored roadmap with an older backup of the same roadmap overwrites whatever the backup lacks, such as notes and headers (the dialog only warns about replacement in general). Choose "Keep both (import as copy)" to preserve that content. Use the same build for all tabs.
+Roadmaps are saved as schema version 4. Files and browser data from builds before the vertical layout (schema versions
+1 to 3) are not supported: importing such a file fails, and a roadmap of that kind already stored in the browser is
+listed as damaged (the app asks before deleting anything; decline if you want to keep it). Files exported by this
+version cannot be imported by an older build of the app. Replace has a catch in any build: replacing a stored roadmap
+with an older backup of the same roadmap overwrites whatever the backup lacks, such as notes and headers (the dialog
+only warns about replacement in general). Choose "Keep both (import as copy)" to preserve that content. Use the same
+build for all tabs.
