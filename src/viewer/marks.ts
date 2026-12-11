@@ -27,6 +27,17 @@ export function parseMarks(raw: string | null): Marks {
   return marks;
 }
 
+/**
+ * What may be written back: never more than the reader accepts. This page's own marks always fit (a roadmap holds far
+ * fewer items than MAX_MARKS); marks of other revisions are dropped, last first, only when the record would overflow.
+ */
+export function fitMarks(marks: Marks, roadmap: Roadmap): Marks {
+  if (marks.size <= MAX_MARKS) return marks;
+  const mine = forRoadmap(marks, roadmap);
+  const others = [...marks].filter(([id]) => !mine.has(id));
+  return new Map([...mine, ...others.slice(0, MAX_MARKS - mine.size)]);
+}
+
 /** The marks that belong to this page's items. */
 export function forRoadmap(marks: Marks, roadmap: Roadmap): Marks {
   const known = new Set(items(roadmap).map((i) => i.id));

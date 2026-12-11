@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { findItem } from '../domain/logic';
 import { isHeader, type Roadmap, type RoadmapNode, type Status } from '../domain/model';
 import { exportJson, parseBundle } from '../domain/transfer';
 import { Progress, Tags, saveFile, slug } from '../ui/common';
 import { NodeCard } from '../ui/NodeCard';
 import { ThemeToggle } from '../ui/ThemeToggle';
-import { applyMarks, clearRoadmap, forRoadmap, hasUniqueIds, marksKey, parseMarks, setMark, stringifyMarks, type Marks } from './marks';
+import { applyMarks, clearRoadmap, fitMarks, forRoadmap, hasUniqueIds, marksKey, parseMarks, setMark, stringifyMarks, type Marks } from './marks';
 import { ViewPanel } from './ViewPanel';
 
 /** The roadmap embedded in the page, checked like any imported file (but with its ids kept). */
@@ -39,9 +39,16 @@ function Viewer({ base, source }: { base: Roadmap; source: string }) {
   const roadmap = useMemo(() => applyMarks(base, marks), [base, marks]);
   const key = marksKey(base.id);
 
+  // Changes made here that could not be saved yet. They are applied again on top of whatever is stored, until a save
+  // works, so a failed write does not lose them on the next change, storage event or download.
+  const unsaved = useRef<Array<(current: Marks) => Marks>>([]);
+  const withUnsaved = (stored: Marks) => unsaved.current.reduce((m, update) => update(m), stored);
+
   // Another tab of the same page changed the progress.
   useEffect(() => {
-    const on = (e: StorageEvent) => { if (e.key === key || e.key === null) setMarks(forRoadmap(readStored(base) ?? new Map(), base)); };
+    const on = (e: StorageEvent) => {
+      if (e.key === key || e.key === null) setMarks(forRoadmap(withUnsaved(readStored(base) ?? new Map()), base));
+    };
     addEventListener('storage', on);
     return () => removeEventListener('storage', on);
   }, [base, key]);
@@ -49,12 +56,14 @@ function Viewer({ base, source }: { base: Roadmap; source: string }) {
   // The change is applied to the record as it is stored RIGHT NOW, not to this page's copy of it: other tabs, and
   // marks of other revisions of the roadmap, are kept. If storage is blocked, the change lives in this page only.
   function change(update: (current: Marks) => Marks) {
-    const next = update(readStored(base) ?? marks);
+    unsaved.current.push(update);
+    const next = fitMarks(withUnsaved(readStored(base) ?? marks), base);
     setMarks(forRoadmap(next, base));
     try {
       if (next.size) localStorage.setItem(key, stringifyMarks(next)); else localStorage.removeItem(key);
+      unsaved.current = [];
       setSaveFailed(false);
-    } catch { setSaveFailed(true); } // keeps working for this visit only
+    } catch { setSaveFailed(true); } // keeps working for this visit only, and tries again with the next change
   }
   const setStatus = (id: string, status: Status) => change((current) => setMark(current, id, status));
 

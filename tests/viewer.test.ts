@@ -3,7 +3,8 @@ import { makeTemplate } from '../scripts/viewer-template.mjs';
 import { LIMITS, newItem, newRoadmap, type Roadmap } from '../src/domain/model';
 import { mergeFiles, parseBundle, unwrapHtml } from '../src/domain/transfer';
 import { DATA_MARK, TITLE_MARK, embedJson, renderViewerHtml } from '../src/domain/viewerExport';
-import { applyMarks, clearRoadmap, forRoadmap, hasUniqueIds, parseMarks, setMark, stringifyMarks } from '../src/viewer/marks';
+import type { Marks } from '../src/viewer/marks';
+import { applyMarks, clearRoadmap, fitMarks, forRoadmap, hasUniqueIds, parseMarks, setMark, stringifyMarks } from '../src/viewer/marks';
 
 const TEMPLATE = `<html><head><title>${TITLE_MARK}</title></head><body><script type="application/json" id="roadmap-data">${DATA_MARK}</script></body></html>`;
 
@@ -82,6 +83,16 @@ describe('visitor progress', () => {
     for (const bad of [null, '', 'nope', '[]', '"x"', 'null', JSON.stringify({ [node.id]: 'unstarted', [other.id]: 'DONE' })]) {
       expect(parseMarks(bad).size, String(bad)).toBe(0);
     }
+  });
+  it('never writes more than the reader accepts, and keeps this page\'s own marks first', () => {
+    const many: Marks = new Map(Array.from({ length: 20_500 }, (_, i) => [`other-${i}`, 'done'] as const));
+    many.set(node.id, 'done');
+    const fit = fitMarks(many, r);
+    expect(fit.size).toBe(20_000);
+    expect(fit.get(node.id)).toBe('done');
+    expect(parseMarks(stringifyMarks(fit)).size).toBe(20_000); // all of it is read back
+    const small: Marks = new Map([[node.id, 'done']]);
+    expect(fitMarks(small, r)).toBe(small);
   });
   it('treats odd keys as plain data', () => {
     const marks = parseMarks('{"__proto__":"done"}'); // a Map key, never a property of any object
