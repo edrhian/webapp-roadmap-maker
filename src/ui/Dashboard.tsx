@@ -90,7 +90,7 @@ export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: Index
 
   return (
     <>
-      <h1>Local Roadmaps</h1>
+      <h1>Roadmap Maker</h1>
       <div className="dashboard">
         <aside className="controls">
           <div className="actions">

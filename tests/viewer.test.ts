@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { makeTemplate } from '../scripts/viewer-template.mjs';
 import { LIMITS, newItem, newRoadmap, type Roadmap } from '../src/domain/model';
 import { mergeFiles, parseBundle, unwrapHtml } from '../src/domain/transfer';
-import { DATA_MARK, TITLE_MARK, embedJson, renderViewerHtml } from '../src/domain/viewerExport';
+import { DATA_MARK, DATE_MARK, MODE_MARK, TITLE_MARK, embedJson, renderViewerHtml } from '../src/domain/viewerExport';
 import type { Marks } from '../src/viewer/marks';
 import { applyMarks, applyPending, fitMarks, forRoadmap, hasUniqueIds, noPending, parseMarks, pendingMark, pendingReset, stringifyMarks } from '../src/viewer/marks';
 
-const TEMPLATE = `<html><head><title>${TITLE_MARK}</title></head><body><script type="application/json" id="roadmap-data">${DATA_MARK}</script></body></html>`;
+const TEMPLATE = `<html data-mode="${MODE_MARK}" data-date="${DATE_MARK}"><head><title>${TITLE_MARK}</title></head><body><script type="application/json" id="roadmap-data">${DATA_MARK}</script></body></html>`;
 
 function roadmap(): Roadmap {
   const n = { ...newItem('Node'), status: 'done' as const, children: [{ ...newItem('Sub'), status: 'skipped' as const, children: [] }] };
@@ -22,6 +22,21 @@ describe('web page export', () => {
     expect(back.nodes.map((n) => n.status)).toEqual(['unstarted', 'unstarted']);
     expect(back.nodes[0].children[0].status).toBe('unstarted');
     expect(mergeFiles([{ name: 'p.html', text: html }]).list).toHaveLength(1);
+  });
+
+  it('a progress page keeps the author\'s progress and says so in the page', () => {
+    const html = renderViewerHtml(TEMPLATE, roadmap(), 'snapshot', '2026-12-11');
+    expect(html).toContain('<html data-mode="snapshot" data-date="2026-12-11">');
+    const back = parseBundle(unwrapHtml(html)).roadmaps[0];
+    expect(back.nodes[0].status).toBe('done');
+    expect(back.nodes[0].children[0].status).toBe('skipped');
+    const shared = renderViewerHtml(TEMPLATE, roadmap(), 'share', '2026-12-11');
+    expect(shared).toContain('data-mode="share"');
+    expect(parseBundle(unwrapHtml(shared)).roadmaps[0].nodes[0].status).toBe('unstarted');
+  });
+
+  it('refuses an export date that is not a plain date', () => {
+    for (const bad of ['', 'today', '2026-12-11"><script>', '2026-1-1']) expect(() => renderViewerHtml(TEMPLATE, roadmap(), 'snapshot', bad), bad).toThrow(/date/);
   });
 
   it('cannot be broken out of by the roadmap text', () => {
@@ -56,7 +71,7 @@ describe('web page export', () => {
 
   it('refuses a damaged template, and pages without roadmap data', () => {
     expect(() => renderViewerHtml('<html></html>', roadmap())).toThrow(/damaged/);
-    expect(() => renderViewerHtml(`${DATA_MARK}${TITLE_MARK}`, roadmap())).toThrow(/damaged/); // wrong order
+    expect(() => renderViewerHtml(`${DATA_MARK}${TITLE_MARK}${DATE_MARK}${MODE_MARK}`, roadmap())).toThrow(/damaged/); // wrong order
     expect(() => unwrapHtml('<!doctype html><p>hi</p>')).toThrow(/no roadmap data/);
     expect(unwrapHtml('{"a":1}')).toBe('{"a":1}');
   });
@@ -141,8 +156,8 @@ describe('viewer page template', () => {
     expect(csp).toContain("default-src 'none'");
     expect(csp).toContain("connect-src 'none'");
     expect(html).not.toMatch(/<(?:script|link|img|iframe)[^>]+(?:src|href)=/i); // nothing is loaded from elsewhere
-    expect(html.split(TITLE_MARK)).toHaveLength(2);
-    expect(html.split(DATA_MARK)).toHaveLength(2);
-    expect(html.indexOf(TITLE_MARK)).toBeLessThan(html.indexOf(DATA_MARK));
+    const marks = [MODE_MARK, DATE_MARK, TITLE_MARK, DATA_MARK];
+    for (const m of marks) expect(html.split(m), m).toHaveLength(2); // each exactly once
+    expect(marks.map((m) => html.indexOf(m))).toEqual([...marks.map((m) => html.indexOf(m))].sort((a, b) => a - b)); // in order
   }, 60_000);
 });

@@ -3,7 +3,8 @@ import { THEMES, applyTheme, readTheme, saveTheme, type Theme } from './theme';
 
 const LABEL: Record<Theme, string> = { system: 'System', light: 'Light', dark: 'Dark' };
 
-export function ThemeToggle() {
+/** `persist={false}`: the choice lasts for this visit only and nothing is written to storage (snapshot pages). */
+export function ThemeToggle({ persist = true }: { persist?: boolean }) {
   const [theme, setTheme] = useState<Theme>(readTheme);
 
   useEffect(() => {
@@ -18,7 +19,7 @@ export function ThemeToggle() {
   const next = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
   return (
     <div className="topbar">
-      <button onClick={() => { saveTheme(next); setTheme(next); }} aria-label={`Theme: ${LABEL[theme]}. Switch to ${LABEL[next]}`}>
+      <button onClick={() => { if (persist) saveTheme(next); setTheme(next); }} aria-label={`Theme: ${LABEL[theme]}. Switch to ${LABEL[next]}`}>
         <span aria-hidden>{theme === 'dark' ? '☾' : theme === 'light' ? '☀' : '◐'}</span> {LABEL[theme]}
       </button>
     </div>
