@@ -44,13 +44,6 @@ export function forRoadmap(marks: Marks, roadmap: Roadmap): Marks {
   return new Map([...marks].filter(([id]) => known.has(id)));
 }
 
-/** Removes this page's marks only, keeping the others in the shared record. */
-export function clearRoadmap(marks: Marks, roadmap: Roadmap): Marks {
-  const next = new Map(marks);
-  for (const i of items(roadmap)) next.delete(i.id);
-  return next;
-}
-
 export const stringifyMarks = (marks: Marks) => JSON.stringify(Object.fromEntries(marks));
 
 /** The roadmap as this visitor sees it: every item starts unstarted, then their marks apply. */
@@ -60,10 +53,26 @@ export function applyMarks(roadmap: Roadmap, marks: Marks): Roadmap {
   return { ...roadmap, nodes: roadmap.nodes.map((n) => ({ ...mark(n), children: n.children.map(mark) })) };
 }
 
-export function setMark(marks: Marks, id: string, status: Status): Marks {
-  const next = new Map(marks);
-  if (status === 'done' || status === 'skipped') next.set(id, status);
-  else next.delete(id);
+/**
+ * Changes made on this page that are not saved yet: whether this page's marks were reset (that comes first), then the
+ * latest status of each item changed since. Only the latest per item is kept, so the size is bounded by the roadmap.
+ */
+export type Pending = { reset: boolean; marks: Map<string, Status> };
+export const noPending = (): Pending => ({ reset: false, marks: new Map() });
+export const pendingReset = (): Pending => ({ reset: true, marks: new Map() });
+export const pendingMark = (p: Pending, id: string, status: Status): Pending => ({ reset: p.reset, marks: new Map(p.marks).set(id, status) });
+
+/**
+ * The stored record with the pending changes on top, in one pass over one copy. A reset removes this page's marks only
+ * (the shared record also holds other revisions' and other tabs' marks, which stay).
+ */
+export function applyPending(stored: Marks, pending: Pending, roadmap: Roadmap): Marks {
+  const next = new Map(stored);
+  if (pending.reset) for (const i of items(roadmap)) next.delete(i.id);
+  for (const [id, status] of pending.marks) {
+    if (status === 'done' || status === 'skipped') next.set(id, status);
+    else next.delete(id);
+  }
   return next;
 }
 

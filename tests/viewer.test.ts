@@ -4,7 +4,7 @@ import { LIMITS, newItem, newRoadmap, type Roadmap } from '../src/domain/model';
 import { mergeFiles, parseBundle, unwrapHtml } from '../src/domain/transfer';
 import { DATA_MARK, TITLE_MARK, embedJson, renderViewerHtml } from '../src/domain/viewerExport';
 import type { Marks } from '../src/viewer/marks';
-import { applyMarks, clearRoadmap, fitMarks, forRoadmap, hasUniqueIds, parseMarks, setMark, stringifyMarks } from '../src/viewer/marks';
+import { applyMarks, applyPending, fitMarks, forRoadmap, hasUniqueIds, noPending, parseMarks, pendingMark, pendingReset, stringifyMarks } from '../src/viewer/marks';
 
 const TEMPLATE = `<html><head><title>${TITLE_MARK}</title></head><body><script type="application/json" id="roadmap-data">${DATA_MARK}</script></body></html>`;
 
@@ -104,19 +104,21 @@ describe('visitor progress', () => {
     const stored = parseMarks(JSON.stringify({ [node.id]: 'done', 'from-another-revision': 'skipped' }));
     expect(stored.size).toBe(2); // not filtered when read: a write must not delete them
     expect([...forRoadmap(stored, r).keys()]).toEqual([node.id]); // but this page only shows its own
-    expect([...clearRoadmap(stored, r).keys()]).toEqual(['from-another-revision']);
+    expect([...applyPending(stored, pendingReset(), r).keys()]).toEqual(['from-another-revision']);
   });
   it('applies a change to the record as it is now, so another tab\'s marks survive', () => {
     const now = parseMarks(JSON.stringify({ [other.id]: 'done' })); // saved by another tab since this page loaded
-    const next = setMark(now, node.id, 'skipped');
+    const next = applyPending(now, pendingMark(noPending(), node.id, 'skipped'), r);
     expect([...next.keys()].sort()).toEqual([node.id, other.id].sort());
   });
-  it('sets and clears a mark without changing the original', () => {
-    const a = new Map<string, 'done' | 'skipped'>();
-    const b = setMark(a, node.id, 'done');
-    expect(a.size).toBe(0);
-    expect(b.get(node.id)).toBe('done');
-    expect(setMark(b, node.id, 'unstarted').size).toBe(0);
+  it('keeps only the latest pending status per item, and applies a reset before later marks', () => {
+    const stored = parseMarks(JSON.stringify({ [node.id]: 'done', [sub.id]: 'skipped', foreign: 'done' }));
+    const cleared = pendingMark(pendingMark(noPending(), node.id, 'skipped'), node.id, 'unstarted');
+    expect(cleared.marks.size).toBe(1);
+    expect([...applyPending(stored, cleared, r).keys()].sort()).toEqual(['foreign', sub.id].sort());
+    const afterReset = pendingMark(pendingReset(), other.id, 'done'); // reset, then a mark
+    expect(Object.fromEntries(applyPending(stored, afterReset, r))).toEqual({ foreign: 'done', [other.id]: 'done' });
+    expect(stored.get(node.id)).toBe('done'); // the stored map itself is not changed
   });
   it('needs unique item ids', () => {
     expect(hasUniqueIds(r)).toBe(true);

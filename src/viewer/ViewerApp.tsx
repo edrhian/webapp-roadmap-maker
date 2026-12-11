@@ -5,7 +5,7 @@ import { exportJson, parseBundle } from '../domain/transfer';
 import { Progress, Tags, saveFile, slug } from '../ui/common';
 import { NodeCard } from '../ui/NodeCard';
 import { ThemeToggle } from '../ui/ThemeToggle';
-import { applyMarks, clearRoadmap, fitMarks, forRoadmap, hasUniqueIds, marksKey, parseMarks, setMark, stringifyMarks, type Marks } from './marks';
+import { applyMarks, applyPending, fitMarks, forRoadmap, hasUniqueIds, marksKey, noPending, parseMarks, pendingMark, pendingReset, stringifyMarks, type Marks, type Pending } from './marks';
 import { ViewPanel } from './ViewPanel';
 
 /** The roadmap embedded in the page, checked like any imported file (but with its ids kept). */
@@ -39,10 +39,11 @@ function Viewer({ base, source }: { base: Roadmap; source: string }) {
   const roadmap = useMemo(() => applyMarks(base, marks), [base, marks]);
   const key = marksKey(base.id);
 
-  // Changes made here that could not be saved yet. They are applied again on top of whatever is stored, until a save
-  // works, so a failed write does not lose them on the next change, storage event or download.
-  const unsaved = useRef<Array<(current: Marks) => Marks>>([]);
-  const withUnsaved = (stored: Marks) => unsaved.current.reduce((m, update) => update(m), stored);
+  // Changes made here that could not be saved yet (the latest status per item, after an optional reset). They are put on
+  // top of whatever is stored, until a save works, so a failed write does not lose them on the next change, storage
+  // event or download.
+  const unsaved = useRef<Pending>(noPending());
+  const withUnsaved = (stored: Marks) => applyPending(stored, unsaved.current, base);
 
   // Another tab of the same page changed the progress.
   useEffect(() => {
@@ -55,17 +56,17 @@ function Viewer({ base, source }: { base: Roadmap; source: string }) {
 
   // The change is applied to the record as it is stored RIGHT NOW, not to this page's copy of it: other tabs, and
   // marks of other revisions of the roadmap, are kept. If storage is blocked, the change lives in this page only.
-  function change(update: (current: Marks) => Marks) {
-    unsaved.current.push(update);
+  function change(edit: (pending: Pending) => Pending) {
+    unsaved.current = edit(unsaved.current);
     const next = fitMarks(withUnsaved(readStored(base) ?? marks), base);
     setMarks(forRoadmap(next, base));
     try {
       if (next.size) localStorage.setItem(key, stringifyMarks(next)); else localStorage.removeItem(key);
-      unsaved.current = [];
+      unsaved.current = noPending();
       setSaveFailed(false);
     } catch { setSaveFailed(true); } // keeps working for this visit only, and tries again with the next change
   }
-  const setStatus = (id: string, status: Status) => change((current) => setMark(current, id, status));
+  const setStatus = (id: string, status: Status) => change((pending) => pendingMark(pending, id, status));
 
   const item = selected ? findItem(roadmap, selected) : undefined;
   const node = item && roadmap.nodes.find((n) => n.id === item.id);
@@ -82,7 +83,7 @@ function Viewer({ base, source }: { base: Roadmap; source: string }) {
         {/* Not the editor's backup export: that needs crypto.randomUUID(), which plain-HTTP sites don't have. */}
         <button onClick={() => saveFile(exportJson([roadmap]), `${slug(roadmap.title)}.roadmap.json`)}>Download JSON</button>
         <button onClick={() => saveFile(source, `${slug(roadmap.title)}.roadmap.html`, 'text/html')}>Download HTML</button>
-        {marks.size > 0 && <button className="end" onClick={() => { if (confirm('Reset your progress on this roadmap?')) change((current) => clearRoadmap(current, base)); }}>Reset my progress</button>}
+        {marks.size > 0 && <button className="end" onClick={() => { if (confirm('Reset your progress on this roadmap?')) change(() => pendingReset()); }}>Reset my progress</button>}
       </div>
       <h1>{roadmap.title}</h1>
       <p>{roadmap.description}</p>
