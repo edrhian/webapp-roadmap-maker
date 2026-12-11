@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { deleteRoadmap, editRoadmap } from '../data/db';
 import { addNodeAfter, addSubNode, canMove, findItem, moveItem, parseTags, updateItem } from '../domain/logic';
 import { LIMITS, isHeader, newHeader, newItem, type Item, type Roadmap, type Status } from '../domain/model';
-import { Progress, Tags, download, report, slug } from './common';
+import { renderViewerHtml } from '../domain/viewerExport';
+import { Progress, Tags, download, report, saveFile, slug } from './common';
 import { ItemPanel } from './ItemPanel';
 import { NodeCard, type AddKind } from './NodeCard';
 
@@ -43,6 +44,14 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
       onStatus={(status: Status) => void edit((r) => updateItem(r, i.id, { status }))} />
   );
 
+  /** A read-only page of this roadmap that works anywhere (a web site, a file), without this app. */
+  async function exportPage() {
+    try {
+      const { default: template } = await import('virtual:viewer-template'); // loaded only when needed
+      saveFile(renderViewerHtml(template, roadmap), `${slug(roadmap.title)}.roadmap.html`, 'text/html');
+    } catch (e) { report(e); }
+  }
+
   function remove() {
     if (!confirm(`Delete "${roadmap.title}" and its progress?`)) return;
     location.hash = '#/';
@@ -55,6 +64,7 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
         <a className="button" href="#/">← All roadmaps</a>
         <button onClick={() => setEditing(!editing)} aria-pressed={editing}>{editing ? 'Change to view mode' : 'Change to edit mode'}</button>
         <button onClick={() => download([roadmap], `${slug(roadmap.title)}.roadmap.json`)}>Export</button>
+        <button onClick={() => void exportPage()} title="A read-only copy of this roadmap as one web page you can put on a web site">Export as web page</button>
         <button className="danger end" onClick={remove}>Delete roadmap</button>
       </div>
       {editing ? (

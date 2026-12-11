@@ -35,3 +35,11 @@ Besides the roadmap database, the app stores one setting in localStorage: the th
 - Use `npm start`, or `npm run build` then `npm run serve` (the same headers, DNS-rebinding Host check), for daily use. `npm run dev` has no Content-Security-Policy and is for development only.
 - Run `npm audit` after updating dependencies, and commit `package-lock.json`.
 - Always open the same address: `localhost` and `127.0.0.1` have separate databases.
+
+## Exported web pages (`.roadmap.html`)
+
+- One self-contained file: the viewer's script and style are inline and the page's Content-Security-Policy allows only that exact script and style (by hash), no network (`connect-src 'none'`), no images except `data:`, no forms, no `<base>`.
+- The roadmap travels in a `<script type="application/json">` block, which is never executed. `<` and the line separators are escaped, so no text of the roadmap can end the block or start a comment. Title text is HTML-escaped. Tests cover a hostile title, description and node.
+- The embedded roadmap is validated with the same schema as an import when the page opens. Links are http(s) only and always show their host next to the label; Markdown cannot add HTML or images.
+- A visitor's progress is stored in their browser's `localStorage` under `local-roadmaps-progress:<roadmap id>`: item id to `done` or `skipped`. It is validated on read (unknown ids and other values are ignored). Pages on one web site share one `localStorage`, so the roadmap id keeps their progress apart. If storage is blocked, the page works and says that progress won't be kept.
+- Your own progress is never put in the page. Importing such a page into the app regenerates all item ids, like any import.
