@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { migrate } from './migrate';
 
 // Zod's compiled mode relies on eval, which the Content-Security-Policy forbids.
 z.config({ jitless: true });
@@ -79,9 +78,8 @@ const node = z.object({
   ? { ...n, description: '', resources: [], status: 'unstarted' as const, children: [], cols: undefined, note: undefined }
   : n));
 
-export const roadmapSchema = z.preprocess(migrate, z.object({
-  // v1-v3 files and stored rows are accepted and come out as v4 (see migrate.ts).
-  schemaVersion: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).transform(() => 4 as const),
+export const roadmapSchema = z.object({
+  schemaVersion: z.literal(4),
   id,
   title,
   description: text,
@@ -89,7 +87,7 @@ export const roadmapSchema = z.preprocess(migrate, z.object({
   nodes: z.array(node).max(LIMITS.nodes).default([]),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
-}));
+});
 
 export type Roadmap = z.infer<typeof roadmapSchema>;
 export type RoadmapNode = Roadmap['nodes'][number];
