@@ -14,7 +14,10 @@ server in `scripts/serve.mjs` (no extra packages, listens on 127.0.0.1 only, sam
     npm run build    # after each update of the code
     npm run serve    # http://127.0.0.1:47821
 
-The server reads the files from `dist` on every request and a build replaces them while it runs, so to update: stop the server, `npm run build`, then start it again (a failed build then never gets served). The address matters: saved roadmaps belong to `http://127.0.0.1:47821`, so don't change the host or the port (a different address opens an empty library).
+The server reads the files from `dist` on every request and a build replaces them while it runs, so to update:
+stop the server, `npm run build`, then start it again (a failed build then never gets served). The address
+matters: saved roadmaps belong to `http://127.0.0.1:47821`, so don't change the host or the port (a different
+address opens an empty library).
 
 **Windows, start it by itself when you sign in** (no scripts to run):
 
@@ -24,8 +27,13 @@ The server reads the files from `dist` on every request and a build replaces the
    (or create a shortcut to it there).
 
 From the next sign-in the app is at http://127.0.0.1:47821 with no window. Double-click the shortcut to start it now.
-To undo it, delete the shortcut (that only prevents future starts). To stop the running server, first check what is
-listening on port 47821, in PowerShell:
+To undo it, delete the shortcut (that only prevents future starts). To stop the running server, run this in the
+project folder:
+
+    npm run stop
+
+It stops the server only if the program on port 47821 really is `scripts/serve.mjs`, and tells you if something
+else is using the port. Signing out also stops the server. By hand, in PowerShell, check first what is listening:
 
     $p = (Get-NetTCPConnection -LocalPort 47821 -State Listen).OwningProcess
     (Get-CimInstance Win32_Process -Filter "ProcessId = $p").CommandLine
@@ -34,11 +42,11 @@ If the command line contains `scripts\serve.mjs` (or `scripts/serve.mjs`), stop 
 
     Stop-Process -Id $p
 
-If it shows anything else, don't stop it: another program is using the port. Signing out also stops the server.
+If it shows anything else, don't stop it: another program is using the port.
 
-Starting it twice is harmless: the second copy sees that the port is taken and exits. If you move the project folder, make the
-shortcut again. If nothing starts, run `npm run serve` to see why (usually no build yet, or Node.js is not on the
-PATH). Your roadmaps live in the browser, so none of this touches them.
+Starting it twice is harmless: the second copy sees that the port is taken and exits. If you move the project
+folder, make the shortcut again. If nothing starts, run `npm run serve` to see why (usually no build yet, or
+Node.js is not on the PATH). Your roadmaps live in the browser, so none of this touches them.
 
 ## Data format
 
