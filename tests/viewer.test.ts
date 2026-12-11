@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { makeTemplate } from '../scripts/viewer-template.mjs';
-import { newItem, newRoadmap, type Roadmap } from '../src/domain/model';
+import { LIMITS, newItem, newRoadmap, type Roadmap } from '../src/domain/model';
 import { mergeFiles, parseBundle, unwrapHtml } from '../src/domain/transfer';
 import { DATA_MARK, TITLE_MARK, embedJson, renderViewerHtml } from '../src/domain/viewerExport';
-import { applyMarks, hasUniqueIds, parseMarks, setMark, stringifyMarks } from '../src/viewer/marks';
+import { applyMarks, clearRoadmap, forRoadmap, hasUniqueIds, parseMarks, setMark, stringifyMarks } from '../src/viewer/marks';
 
 const TEMPLATE = `<html><head><title>${TITLE_MARK}</title></head><body><script type="application/json" id="roadmap-data">${DATA_MARK}</script></body></html>`;
 
@@ -46,6 +46,13 @@ describe('web page export', () => {
     expect(parseBundle(text).roadmaps[0].nodes[0].id).not.toBe(r.nodes[0].id);
   });
 
+  it('refuses a page over the 10 MB import limit, counting the template and the escaped data', () => {
+    const r = { ...roadmap(), description: '<'.repeat(LIMITS.text) };
+    const big = TEMPLATE + 'x'.repeat(LIMITS.fileBytes);
+    expect(() => renderViewerHtml(big, r)).toThrow(/too large/);
+    expect(() => renderViewerHtml(TEMPLATE, r)).not.toThrow();
+  });
+
   it('refuses a damaged template, and pages without roadmap data', () => {
     expect(() => renderViewerHtml('<html></html>', roadmap())).toThrow(/damaged/);
     expect(() => renderViewerHtml(`${DATA_MARK}${TITLE_MARK}`, roadmap())).toThrow(/damaged/); // wrong order
@@ -71,10 +78,27 @@ describe('visitor progress', () => {
   });
   it('reads stored progress defensively', () => {
     const good = stringifyMarks(new Map([[node.id, 'done' as const], [sub.id, 'skipped' as const]]));
-    expect(parseMarks(good, r).size).toBe(2);
-    for (const bad of [null, '', 'nope', '[]', '"x"', 'null', '{"__proto__":"done"}', JSON.stringify({ [node.id]: 'unstarted', gone: 'done', [other.id]: 'DONE' })]) {
-      expect(parseMarks(bad, r).size, String(bad)).toBe(0);
+    expect(parseMarks(good).size).toBe(2);
+    for (const bad of [null, '', 'nope', '[]', '"x"', 'null', JSON.stringify({ [node.id]: 'unstarted', [other.id]: 'DONE' })]) {
+      expect(parseMarks(bad).size, String(bad)).toBe(0);
     }
+  });
+  it('treats odd keys as plain data', () => {
+    const marks = parseMarks('{"__proto__":"done"}'); // a Map key, never a property of any object
+    expect(marks.size).toBe(1);
+    expect(JSON.parse(stringifyMarks(marks))).toEqual(JSON.parse('{"__proto__":"done"}'));
+    expect(({} as Record<string, unknown>).done).toBeUndefined();
+  });
+  it('keeps marks of items this page does not have, and clears only its own', () => {
+    const stored = parseMarks(JSON.stringify({ [node.id]: 'done', 'from-another-revision': 'skipped' }));
+    expect(stored.size).toBe(2); // not filtered when read: a write must not delete them
+    expect([...forRoadmap(stored, r).keys()]).toEqual([node.id]); // but this page only shows its own
+    expect([...clearRoadmap(stored, r).keys()]).toEqual(['from-another-revision']);
+  });
+  it('applies a change to the record as it is now, so another tab\'s marks survive', () => {
+    const now = parseMarks(JSON.stringify({ [other.id]: 'done' })); // saved by another tab since this page loaded
+    const next = setMark(now, node.id, 'skipped');
+    expect([...next.keys()].sort()).toEqual([node.id, other.id].sort());
   });
   it('sets and clears a mark without changing the original', () => {
     const a = new Map<string, 'done' | 'skipped'>();

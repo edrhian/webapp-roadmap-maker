@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { findItem } from '../domain/logic';
 import { isHeader, type Roadmap, type RoadmapNode, type Status } from '../domain/model';
 import { exportJson, parseBundle } from '../domain/transfer';
-import { Progress, Tags, saveFile, download, slug } from '../ui/common';
+import { Progress, Tags, saveFile, slug } from '../ui/common';
 import { NodeCard } from '../ui/NodeCard';
 import { ThemeToggle } from '../ui/ThemeToggle';
-import { applyMarks, hasUniqueIds, marksKey, parseMarks, setMark, stringifyMarks, type Marks } from './marks';
+import { applyMarks, clearRoadmap, forRoadmap, hasUniqueIds, marksKey, parseMarks, setMark, stringifyMarks, type Marks } from './marks';
 import { ViewPanel } from './ViewPanel';
 
 /** The roadmap embedded in the page, checked like any imported file (but with its ids kept). */
@@ -20,8 +20,9 @@ function readEmbedded(): Roadmap {
 const NO_MOVE = { up: false, down: false };
 const noop = () => {};
 
+/** The whole stored record (all copies of this roadmap on this site), or null when storage is blocked. */
 function readStored(roadmap: Roadmap): Marks | null {
-  try { return parseMarks(localStorage.getItem(marksKey(roadmap.id)), roadmap); } catch { return null; } // null: storage blocked
+  try { return parseMarks(localStorage.getItem(marksKey(roadmap.id))); } catch { return null; }
 }
 
 export function ViewerApp({ source }: { source: string }) {
@@ -32,7 +33,7 @@ export function ViewerApp({ source }: { source: string }) {
 
 function Viewer({ base, source }: { base: Roadmap; source: string }) {
   const [stored] = useState(() => readStored(base));
-  const [marks, setMarks] = useState<Marks>(stored ?? new Map());
+  const [marks, setMarks] = useState<Marks>(() => forRoadmap(stored ?? new Map(), base)); // this page's items only
   const [saveFailed, setSaveFailed] = useState(stored === null);
   const [selected, setSelected] = useState<string | null>(null);
   const roadmap = useMemo(() => applyMarks(base, marks), [base, marks]);
@@ -40,19 +41,22 @@ function Viewer({ base, source }: { base: Roadmap; source: string }) {
 
   // Another tab of the same page changed the progress.
   useEffect(() => {
-    const on = (e: StorageEvent) => { if (e.key === key || e.key === null) setMarks(readStored(base) ?? new Map()); };
+    const on = (e: StorageEvent) => { if (e.key === key || e.key === null) setMarks(forRoadmap(readStored(base) ?? new Map(), base)); };
     addEventListener('storage', on);
     return () => removeEventListener('storage', on);
   }, [base, key]);
 
-  function change(next: Marks) {
-    setMarks(next);
+  // The change is applied to the record as it is stored RIGHT NOW, not to this page's copy of it: other tabs, and
+  // marks of other revisions of the roadmap, are kept. If storage is blocked, the change lives in this page only.
+  function change(update: (current: Marks) => Marks) {
+    const next = update(readStored(base) ?? marks);
+    setMarks(forRoadmap(next, base));
     try {
       if (next.size) localStorage.setItem(key, stringifyMarks(next)); else localStorage.removeItem(key);
       setSaveFailed(false);
     } catch { setSaveFailed(true); } // keeps working for this visit only
   }
-  const setStatus = (id: string, status: Status) => change(setMark(marks, id, status));
+  const setStatus = (id: string, status: Status) => change((current) => setMark(current, id, status));
 
   const item = selected ? findItem(roadmap, selected) : undefined;
   const node = item && roadmap.nodes.find((n) => n.id === item.id);
@@ -66,9 +70,10 @@ function Viewer({ base, source }: { base: Roadmap; source: string }) {
       <ThemeToggle />
       <div className="toolbar">
         {/* The JSON includes this visitor's progress; the page itself is the original, shared one. */}
-        <button onClick={() => download([roadmap], `${slug(roadmap.title)}.roadmap.json`)}>Download JSON</button>
+        {/* Not the editor's backup export: that needs crypto.randomUUID(), which plain-HTTP sites don't have. */}
+        <button onClick={() => saveFile(exportJson([roadmap]), `${slug(roadmap.title)}.roadmap.json`)}>Download JSON</button>
         <button onClick={() => saveFile(source, `${slug(roadmap.title)}.roadmap.html`, 'text/html')}>Download HTML</button>
-        {marks.size > 0 && <button className="end" onClick={() => { if (confirm('Reset your progress on this roadmap?')) change(new Map()); }}>Reset my progress</button>}
+        {marks.size > 0 && <button className="end" onClick={() => { if (confirm('Reset your progress on this roadmap?')) change((current) => clearRoadmap(current, base)); }}>Reset my progress</button>}
       </div>
       <h1>{roadmap.title}</h1>
       <p>{roadmap.description}</p>

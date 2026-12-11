@@ -7,18 +7,37 @@ export const marksKey = (roadmapId: string) => `local-roadmaps-progress:${roadma
 
 const items = (r: Roadmap): Item[] => r.nodes.flatMap((n) => [n, ...n.children]).filter((i) => !isHeader(i));
 
-/** Reads stored progress. It is untrusted: unknown items, other values and bad JSON are ignored. */
-export function parseMarks(raw: string | null, roadmap: Roadmap): Marks {
+const MAX_MARKS = 20000; // far above any roadmap; stops a corrupt record from growing without bound
+
+/**
+ * Reads the stored progress record. It is untrusted: other values and bad JSON are ignored. Ids that this page does not
+ * have are KEPT: the record is shared by every copy of the roadmap on this site (another tab, or a re-imported
+ * revision with new item ids), and a write from this page must not delete their marks.
+ */
+export function parseMarks(raw: string | null): Marks {
   const marks: Marks = new Map();
   if (!raw) return marks;
   let data: unknown;
   try { data = JSON.parse(raw); } catch { return marks; }
   if (!data || typeof data !== 'object' || Array.isArray(data)) return marks;
-  const known = new Set(items(roadmap).map((i) => i.id));
   for (const [id, status] of Object.entries(data)) {
-    if (known.has(id) && (status === 'done' || status === 'skipped')) marks.set(id, status);
+    if (marks.size >= MAX_MARKS) break;
+    if (id.length <= 100 && (status === 'done' || status === 'skipped')) marks.set(id, status);
   }
   return marks;
+}
+
+/** The marks that belong to this page's items. */
+export function forRoadmap(marks: Marks, roadmap: Roadmap): Marks {
+  const known = new Set(items(roadmap).map((i) => i.id));
+  return new Map([...marks].filter(([id]) => known.has(id)));
+}
+
+/** Removes this page's marks only, keeping the others in the shared record. */
+export function clearRoadmap(marks: Marks, roadmap: Roadmap): Marks {
+  const next = new Map(marks);
+  for (const i of items(roadmap)) next.delete(i.id);
+  return next;
 }
 
 export const stringifyMarks = (marks: Marks) => JSON.stringify(Object.fromEntries(marks));

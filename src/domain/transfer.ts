@@ -41,7 +41,7 @@ export const exportJson = (roadmaps: Roadmap[], backup?: Backup, omitted?: numbe
 /** A copy of data the app cannot restore. The different `format` stops it passing for a backup. */
 export const rawJson = (roadmaps: Roadmap[]) => JSON.stringify({ format: 'local-roadmaps-raw', roadmaps: roadmaps.map(slim) }, null, 2);
 
-const byteLength = (s: string) => new TextEncoder().encode(s).length;
+export const byteLength = (s: string) => new TextEncoder().encode(s).length;
 
 const UUID_SIZED = 'x'.repeat(36);
 const LARGEST_BACKUP: Backup = { id: UUID_SIZED, part: 99_999, total: 99_999 };
@@ -173,14 +173,16 @@ export function mergeFiles(files: { name: string; text: string }[]) {
 export const parseImport = (raw: string): Roadmap[] => parseBundle(raw).roadmaps;
 
 /** A roadmap exported as a web page carries its data in this block (see viewerExport.ts). */
-const EMBEDDED = /<script type="application\/json" id="roadmap-data">([\s\S]*?)<\/script>/;
+const DATA_OPEN = '<script type="application/json" id="roadmap-data">';
 
 /** The JSON of a file: the file itself, or the roadmap inside an exported web page. */
 export function unwrapHtml(text: string): string {
   if (!/^\s*<(?:!doctype|html)/i.test(text)) return text;
-  const found = EMBEDDED.exec(text);
-  if (!found) throw new Error('This web page has no roadmap data. Only pages exported from this app can be imported.');
-  return found[1];
+  // Plain searches, so the time taken is linear in the size of the file. The data never contains a closing tag.
+  const start = text.indexOf(DATA_OPEN);
+  const end = start < 0 ? -1 : text.indexOf('</script>', start + DATA_OPEN.length);
+  if (end < 0) throw new Error('This web page has no roadmap data. Only pages exported from this app can be imported.');
+  return text.slice(start + DATA_OPEN.length, end);
 }
 
 /** `keepIds` keeps the ids as written (for the viewer, which keys a visitor's progress by item id). */

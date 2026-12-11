@@ -1,5 +1,5 @@
-import { exportJson, parseBundle, resetProgress } from './transfer';
-import type { Roadmap } from './model';
+import { LIMITS, type Roadmap } from './model';
+import { byteLength, exportJson, parseBundle, resetProgress } from './transfer';
 
 // The viewer page (built from src/viewer) has these two markers; the roadmap is put in at export time.
 export const TITLE_MARK = '{{TITLE}}';
@@ -24,6 +24,10 @@ export function renderViewerHtml(template: string, roadmap: Roadmap): string {
   const t = template.indexOf(TITLE_MARK);
   const d = template.indexOf(DATA_MARK, t + TITLE_MARK.length);
   if (t < 0 || d < 0) throw new Error('The page template is damaged.');
-  return template.slice(0, t) + escapeHtml(roadmap.title) + template.slice(t + TITLE_MARK.length, d)
+  const html = template.slice(0, t) + escapeHtml(roadmap.title) + template.slice(t + TITLE_MARK.length, d)
     + embedJson(json) + template.slice(d + DATA_MARK.length);
+  // The whole page (script, style and escaped data) must stay within the import limit, so the app's Import and the
+  // page's own viewer can both open what is handed out.
+  if (byteLength(html) > LIMITS.fileBytes) throw new Error('This roadmap is too large to export as a web page (10 MB limit).');
+  return html;
 }
