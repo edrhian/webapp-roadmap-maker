@@ -6,7 +6,8 @@
     "start": "vite build && vite preview",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "vitest run"
+    "test": "vitest run",
+    "serve": "node scripts/serve.mjs"
   },
   "keywords": [],
   "author": "",

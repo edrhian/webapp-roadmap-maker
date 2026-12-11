@@ -32,6 +32,6 @@ Besides the roadmap database, the app stores one setting in localStorage: the th
 
 ## Habits
 
-- Use `npm start` for daily use. `npm run dev` has no Content-Security-Policy and is for development only.
+- Use `npm start`, or `npm run build` then `npm run serve` (the same headers, DNS-rebinding Host check), for daily use. `npm run dev` has no Content-Security-Policy and is for development only.
 - Run `npm audit` after updating dependencies, and commit `package-lock.json`.
 - Always open the same address: `localhost` and `127.0.0.1` have separate databases.
