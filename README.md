@@ -48,6 +48,17 @@ Starting it twice is harmless: the second copy sees that the port is taken and e
 folder, make the shortcut again. If nothing starts, run `npm run serve` to see why (usually no build yet, or
 Node.js is not on the PATH). Your roadmaps live in the browser, so none of this touches them.
 
+## Share a roadmap as a web page
+
+On a roadmap's page, "Export as web page" saves one `.roadmap.html` file: a read-only copy that needs neither this app
+nor an install. Put it on any web site (for example GitHub Pages) or open it from disk. It shows the roadmap with its
+tags, notes, headers, sub-nodes, descriptions and resources. Visitors can open every node and mark nodes Done or
+Skipped for themselves: that progress is kept only in their own browser (per roadmap), starts empty whatever your own
+progress is, and can be reset. They can also "Download JSON" (with their progress) and "Download HTML" (the same
+page). "Import JSON" in the app accepts such a page too; the roadmap arrives as a normal copy. The page makes no
+network requests, has no editing and stores nothing else. It is locked down by its own Content-Security-Policy, and
+the roadmap text is shown as text only.
+
 ## Data format
 
 Roadmaps are saved as schema version 4. Files and browser data from builds before the vertical layout (schema versions

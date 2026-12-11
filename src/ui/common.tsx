@@ -43,8 +43,8 @@ export function Dialog({ title, heading, onClose, onDismiss = onClose, children,
   );
 }
 
-function saveFile(json: string, name: string) {
-  const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+export function saveFile(text: string, name: string, type = 'application/json') {
+  const url = URL.createObjectURL(new Blob([text], { type }));
   const a = document.createElement('a');
   a.href = url;
   a.download = name;

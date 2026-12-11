@@ -96,7 +96,7 @@ export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: Index
           <div className="actions">
             <button className="primary" onClick={() => setCreating(true)}>Create new roadmap</button>
             <button onClick={() => fileInput.current!.click()}>Import JSON</button>
-            <input ref={fileInput} type="file" accept=".json,application/json" multiple hidden onChange={(e) => { void pick([...(e.target.files ?? [])]); e.target.value = ''; }} />
+            <input ref={fileInput} type="file" accept=".json,application/json,.html,text/html" multiple hidden onChange={(e) => { void pick([...(e.target.files ?? [])]); e.target.value = ''; }} />
             <button disabled={!valid.length} onClick={() => download(valid, `roadmaps-backup-${new Date().toISOString().slice(0, 10)}.json`)}>Export all</button>
             {!valid.length && <button onClick={() => saveRoadmap(sampleRoadmap()).catch(report)}>Add sample</button>}
           </div>
