@@ -71,7 +71,7 @@ function Snapshot({ base, source, date }: { base: Roadmap; source: string; date:
   const name = slug(base.title);
   return (
     <main>
-      <ThemeToggle />
+      <ThemeToggle persist={false} />
       <div className="toolbar">
         <button onClick={() => saveFile(exportJson([base]), `${name}.roadmap.json`)}>Download JSON</button>
         <button onClick={() => saveFile(source, `${name}.progress.html`, 'text/html')}>Download HTML</button>
