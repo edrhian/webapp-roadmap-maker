@@ -7,7 +7,7 @@ import react from '@vitejs/plugin-react';
 
 const ID = 'virtual:viewer-template';
 const sha256 = (text) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
-const MARKS = ['{{TITLE}}', '{{DATA}}'];
+const MARKS = ['{{MODE}}', '{{DATE}}', '{{TITLE}}', '{{DATA}}']; // in this order in the page
 
 export async function makeTemplate(root = process.cwd()) {
   const result = await build({
@@ -32,7 +32,7 @@ export async function makeTemplate(root = process.cwd()) {
   // Written the way a browser serializes a page (no blank text between html, head and body), so that
   // "Download HTML" in the viewer hands out exactly the file that was exported.
   const html = `<!doctype html>
-<html lang="en"><head>
+<html lang="en" data-mode="{{MODE}}" data-date="{{DATE}}"><head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -45,6 +45,7 @@ export async function makeTemplate(root = process.cwd()) {
 <script type="application/json" id="roadmap-data">{{DATA}}</script>
 <script>${js}</script></body></html>`;
   for (const m of MARKS) if (html.split(m).length !== 2) throw new Error(`The viewer page must contain ${m} exactly once.`);
+  if (MARKS.some((m, i) => i > 0 && html.indexOf(m) < html.indexOf(MARKS[i - 1]))) throw new Error('The viewer page markers are out of order.');
   return html;
 }
 

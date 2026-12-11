@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { deleteRoadmap, editRoadmap } from '../data/db';
 import { addNodeAfter, addSubNode, canMove, findItem, moveItem, parseTags, updateItem } from '../domain/logic';
 import { LIMITS, isHeader, newHeader, newItem, type Item, type Roadmap, type Status } from '../domain/model';
-import { renderViewerHtml } from '../domain/viewerExport';
+import { renderViewerHtml, type PageMode } from '../domain/viewerExport';
 import { Progress, Tags, download, report, saveFile, slug } from './common';
 import { ItemPanel } from './ItemPanel';
 import { NodeCard, type AddKind } from './NodeCard';
@@ -45,10 +45,10 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
   );
 
   /** A read-only page of this roadmap that works anywhere (a web site, a file), without this app. */
-  async function exportPage() {
+  async function exportPage(mode: PageMode) {
     try {
       const { default: template } = await import('virtual:viewer-template'); // loaded only when needed
-      saveFile(renderViewerHtml(template, roadmap), `${slug(roadmap.title)}.roadmap.html`, 'text/html');
+      saveFile(renderViewerHtml(template, roadmap, mode), `${slug(roadmap.title)}.${mode === 'snapshot' ? 'progress' : 'roadmap'}.html`, 'text/html');
     } catch (e) { report(e); }
   }
 
@@ -64,7 +64,8 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
         <a className="button" href="#/">← All roadmaps</a>
         <button onClick={() => setEditing(!editing)} aria-pressed={editing}>{editing ? 'Change to view mode' : 'Change to edit mode'}</button>
         <button onClick={() => download([roadmap], `${slug(roadmap.title)}.roadmap.json`)}>Export</button>
-        <button onClick={() => void exportPage()} title="A read-only copy of this roadmap as one web page you can put on a web site">Export as web page</button>
+        <button onClick={() => void exportPage('share')} title="A read-only copy of this roadmap as one web page; visitors mark their own progress">Export as web page</button>
+        <button onClick={() => void exportPage('snapshot')} title="A read-only page that shows your progress as it is now (for example, to show how a project is going)">Export progress page</button>
         <button className="danger end" onClick={remove}>Delete roadmap</button>
       </div>
       {editing ? (

@@ -17,10 +17,11 @@ type Props = {
   onAdd: (kind: AddKind) => void;
   move: { up: boolean; down: boolean };
   onMove: (by: -1 | 1) => void;
+  readOnly?: boolean; // a snapshot page: statuses are shown, with no way to change them
 };
 
 /** While the roadmap is being edited the hover bar offers adds, not status changes. */
-export function NodeCard({ item, kind, editing, onOpen, onStatus, onAdd, move, onMove }: Props) {
+export function NodeCard({ item, kind, editing, onOpen, onStatus, onAdd, move, onMove, readOnly }: Props) {
   const blur = (e: React.MouseEvent<HTMLButtonElement>) => { if (e.detail) e.currentTarget.blur(); };
   const header = isHeader(item); // a title on the path: no status, no sub-nodes
   return (
@@ -40,7 +41,7 @@ export function NodeCard({ item, kind, editing, onOpen, onStatus, onAdd, move, o
             <button disabled={!move.down} aria-label={`Move ${item.title} down`} onClick={(e) => { onMove(1); blur(e); }}><span aria-hidden>↓</span></button>
           </div>
         </div>
-      ) : header ? null : (
+      ) : header || readOnly ? null : (
         <div className="quick" role="group" aria-label={`Quick status for ${item.title}`}>
           <div>
             {ACTIONS.map((a) => (

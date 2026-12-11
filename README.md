@@ -1,4 +1,4 @@
-# Local Roadmaps
+# Roadmap Maker
 
 Requires Node.js `^22.12.0 || ^24.0.0 || >=26.0.0`.
 
@@ -58,6 +58,13 @@ progress is, and can be reset. They can also "Download JSON" (with their progres
 page). "Import JSON" in the app accepts such a page too; the roadmap arrives as a normal copy. The page makes no
 network requests, has no editing and stores nothing else. It is locked down by its own Content-Security-Policy, and
 the roadmap text is shown as text only.
+
+**Progress page.** "Export progress page" saves a second kind of page, `.progress.html`, for showing how a project is going
+(for example, a roadmap of your own project that others can follow). It shows your progress as it is at the moment of
+the export, with the export date, and nothing in it can be changed: visitors can open nodes and read them, but they
+cannot mark anything and the page stores nothing in their browser. It does not update by itself: export it again
+when the progress changes and replace the file on your site. Download JSON/HTML and importing the page back into the
+app work as for the other page (the imported copy keeps the progress it was exported with).
 
 ## Data format
 

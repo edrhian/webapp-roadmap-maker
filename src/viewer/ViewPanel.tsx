@@ -4,14 +4,14 @@ import { Dialog, ExternalLink } from '../ui/common';
 
 const STATUSES: Status[] = ['unstarted', 'done', 'skipped'];
 
-type Props = { item: Item; node: RoadmapNode | null; onClose: () => void; onOpen: (id: string) => void; onStatus: (s: Status) => void };
+type Props = { item: Item; node: RoadmapNode | null; onClose: () => void; onOpen: (id: string) => void; onStatus?: (s: Status) => void };
 
-/** Read-only side panel: status (the visitor's own), description, resources, sub-nodes and note. */
+/** Read-only side panel: status (the visitor's own, or fixed in a snapshot: no `onStatus`), description, resources, sub-nodes and note. */
 export function ViewPanel({ item, node, onClose, onOpen, onStatus }: Props) {
   const header = isHeader(item);
   return (
     <Dialog title={item.title} onClose={onClose} side>
-      {!header && (
+      {!header && onStatus && (
         <div className="status" role="group" aria-label="Status">
           <span>Status</span>
           {STATUSES.map((s) => (
@@ -19,6 +19,7 @@ export function ViewPanel({ item, node, onClose, onOpen, onStatus }: Props) {
           ))}
         </div>
       )}
+      {!header && !onStatus && <p>Status: <strong>{item.status}</strong></p>}
       {!header && (
         <section>
           <h3>Description</h3>
