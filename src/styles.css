@@ -183,6 +183,10 @@ fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; di
 /* Side panel: title as the heading, compact status, resource cards, sub-node list. */
 dialog header .titleform { display: flex; gap: 8px; flex: 1; min-width: 0; margin-right: 8px; }
 dialog header .titleform input { flex: 1; min-width: 0; font-size: 1.1rem; font-weight: 600; }
+.savestate { font-size: .85rem; color: var(--muted); }
+.savestate.saved { color: var(--ok-fg); font-weight: 600; }
+.savestate.error { color: var(--danger); font-weight: 600; }
+dialog header .savestate { margin-left: auto; align-self: center; }
 .editopts { display: grid; gap: 8px; margin: 12px 0; padding: 10px; border: 1px dashed var(--line); border-radius: 8px; }
 .editopts .toolbar { margin: 0; }
 .status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0; }

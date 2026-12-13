@@ -1,8 +1,8 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import Markdown from 'react-markdown';
 import { findItem, moveItem, removeItem, setCols, setNote, updateItem } from '../domain/logic';
 import { LIMITS, isHeader, type Item, type Roadmap, type RoadmapNode, type Status } from '../domain/model';
-import { Dialog, ExternalLink } from './common';
+import { Dialog, ExternalLink, SaveStatus, type SaveState } from './common';
 import { ResourceCards } from './ResourceCards';
 import { SubNodeOrder } from './SubNodeOrder';
 
@@ -16,21 +16,28 @@ type Props = {
   startEditing: boolean; // a just-added item: its placeholder title is ready to be typed over
   onAdd: (kind: 'node' | 'sub' | 'header') => Promise<boolean>;
   move: { up: boolean; down: boolean };
+  saveState: SaveState; // the state of the latest save, shown in the panel header
 };
 
 const STATUSES: Status[] = ['unstarted', 'done', 'skipped'];
 
 /** Top to bottom: title, edit options (edit mode), status (view mode), description, resources, sub-nodes, note. */
-export function ItemPanel({ item, edit, onClose, onOpen, kind, roadmapEditing, startEditing, onAdd, move }: Props) {
+export function ItemPanel({ item, edit, onClose, onOpen, kind, roadmapEditing, startEditing, onAdd, move, saveState }: Props) {
   const editing = roadmapEditing;
   const header = isHeader(item); // title only: no status, description, resources, sub-nodes or note
   const node = kind === 'parent' && !header ? (item as RoadmapNode) : null;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false); // forms are read-only meanwhile, so no draft can be lost
   const saving = useRef(false);
-  const selectedOnce = useRef(false); // select a new item's placeholder title on first focus only
-  const noteOpened = useRef(node?.note ?? ''); // the note this panel was opened with
   const unsaved = useRef(new Set<HTMLFormElement>());
+  const selectedOnce = useRef(false); // select a new item's placeholder title on first focus only
+  // The values the panel was opened with (or last saved): only what differs from them is written, and a note
+  // changed in another tab is noticed.
+  const opened = useRef({ title: item.title, description: item.description, note: node?.note ?? '' });
+  const formId = useId();
+  const main = useRef<HTMLFormElement>(null); // one form for title, description and note (their fields point to it)
+  const [dirty, setDirty] = useState(false);
+  const touchMain = () => { if (main.current) unsaved.current.add(main.current); setDirty(true); };
   const touch = (e: FormEvent<HTMLFormElement>) => unsaved.current.add(e.currentTarget);
   const forget = (form: HTMLFormElement) => unsaved.current.delete(form);
   const discardOk = () => ![...unsaved.current].some((f) => f.isConnected) || confirm('Discard unsaved changes?');
@@ -63,40 +70,46 @@ export function ItemPanel({ item, edit, onClose, onOpen, kind, roadmapEditing, s
       return updateItem(r, item.id, typeof change === 'function' ? change(current) : change);
     });
 
-  function saveTitle(e: FormEvent<HTMLFormElement>) {
+  const lf = (t: string) => t.replace(/\r\n?/g, '\n');
+  /** Saves the title, description and note together; only the fields that changed are written. */
+  function saveItem(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
-    const title = String(new FormData(form).get('title')).trim();
-    if (!title) return setError('Title is required.');
-    void once(() => patch({ title })).then((ok) => { if (ok) forget(form); });
-  }
-  function saveDescription(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const description = String(new FormData(form).get('description'));
-    void once(() => patch({ description })).then((ok) => { if (ok) forget(form); });
-  }
-  function saveNote(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const text = String(new FormData(form).get('note')).trim();
+    const f = new FormData(form);
+    const was = opened.current;
+    const next = {
+      title: String(f.get('title')).trim(),
+      description: lf(String(f.get('description') ?? was.description)),
+      note: lf(String(f.get('note') ?? was.note)).trim(),
+    };
+    if (!next.title) return setError('Title is required.');
+    const patchFields: Patch = {};
+    if (next.title !== was.title) patchFields.title = next.title;
+    if (next.description !== was.description) patchFields.description = next.description;
+    const noteChanged = next.note !== was.note;
+    if (!Object.keys(patchFields).length && !noteChanged) { forget(form); setDirty(false); return; }
     void once(() => edit((r) => {
-      const now = r.nodes.find((n) => n.id === item.id)?.note ?? '';
-      if (now !== noteOpened.current) throw new Error('This note was changed elsewhere (another tab?). Close this panel and open it again to see the new text.');
-      return setNote(r, item.id, text);
-    })).then((ok) => { if (ok) { noteOpened.current = text; forget(form); } });
+      const current = findItem(r, item.id);
+      if (!current) throw new Error('This item no longer exists.');
+      if (noteChanged && ((current as RoadmapNode).note ?? '') !== was.note) {
+        throw new Error('This note was changed elsewhere (another tab?). Close this panel and open it again to see the new text.');
+      }
+      const out = Object.keys(patchFields).length ? updateItem(r, item.id, patchFields) : r;
+      return noteChanged ? setNote(out, item.id, next.note) : out;
+    })).then((ok) => { if (ok) { opened.current = next; forget(form); setDirty(false); } });
   }
 
   const heading = editing ? (
-    <form className="titleform" onSubmit={saveTitle} onInput={touch}>
-      <input readOnly={busy} name="title" aria-label="Title" data-autofocus={startEditing || undefined} defaultValue={item.title} maxLength={LIMITS.title}
+    <div className="titleform">
+      <input form={formId} onInput={touchMain} readOnly={busy} name="title" aria-label="Title" data-autofocus={startEditing || undefined} defaultValue={item.title} maxLength={LIMITS.title}
         onFocus={(e) => { if (startEditing && !selectedOnce.current) { selectedOnce.current = true; e.currentTarget.select(); } }} />
-      <button disabled={busy}>Save</button>
-    </form>
+      <button form={formId} className="primary" disabled={busy || !dirty}>Save</button>
+    </div>
   ) : undefined;
 
   return (
-    <Dialog side title={item.title} heading={heading} onClose={onClose} onDismiss={close}>
+    <Dialog side title={item.title} heading={heading} aside={<SaveStatus state={saveState} />} onClose={onClose} onDismiss={close}>
+      {editing && <form id={formId} ref={main} onSubmit={saveItem} />}
       {editing && (
         <section className="editopts" aria-label="Edit options">
           <div className="toolbar">
@@ -130,11 +143,10 @@ export function ItemPanel({ item, edit, onClose, onOpen, kind, roadmapEditing, s
       )}
 
       {!header && (editing ? (
-        <form className="stack" onSubmit={saveDescription} onInput={touch}>
+        <div className="stack">
           <h3>Description</h3>
-          <textarea readOnly={busy} name="description" aria-label="Description (Markdown)" rows={8} defaultValue={item.description} maxLength={LIMITS.text} />
-          <button disabled={busy}>Save description</button>
-        </form>
+          <textarea form={formId} onInput={touchMain} readOnly={busy} name="description" aria-label="Description (Markdown)" rows={8} defaultValue={item.description} maxLength={LIMITS.text} />
+        </div>
       ) : (
         <section>
           <h3>Description</h3>
@@ -161,11 +173,10 @@ export function ItemPanel({ item, edit, onClose, onOpen, kind, roadmapEditing, s
       )}
 
       {node && (editing ? (
-        <form className="stack" onSubmit={saveNote} onInput={touch}>
+        <div className="stack">
           <h3>Note</h3>
-          <textarea readOnly={busy} name="note" rows={3} aria-label="Note (shown on the left of this node)" maxLength={LIMITS.note} defaultValue={node.note ?? ''} />
-          <button disabled={busy}>Save note</button>
-        </form>
+          <textarea form={formId} onInput={touchMain} readOnly={busy} name="note" rows={3} aria-label="Note (shown on the left of this node)" maxLength={LIMITS.note} defaultValue={node.note ?? ''} />
+        </div>
       ) : node.note && (
         <section>
           <h3>Note</h3>

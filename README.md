@@ -66,6 +66,12 @@ cannot mark anything and the page stores nothing in their browser (its theme but
 when the progress changes and replace the file on your site. Download JSON/HTML and importing the page back into the
 app work as for the other page (the imported copy keeps the progress it was exported with).
 
+## Create a roadmap with an LLM
+
+`docs/llm-roadmap-prompt.md` has a prompt you can paste into an AI assistant (it describes the file format and its
+limits). Replace its last line with what you want, save the answer as a `.json` file and use **Import JSON**. The
+app validates the file on import, so a wrong answer is rejected with a message instead of stored.
+
 ## Data format
 
 Roadmaps are saved as schema version 4. Files and browser data from builds before the vertical layout (schema versions

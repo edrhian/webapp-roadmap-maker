@@ -3,7 +3,7 @@ import { deleteRoadmap, editRoadmap } from '../data/db';
 import { addNodeAfter, addSubNode, canMove, findItem, moveItem, parseTags, updateItem } from '../domain/logic';
 import { LIMITS, isHeader, newHeader, newItem, type Item, type Roadmap, type Status } from '../domain/model';
 import { renderViewerHtml, type PageMode } from '../domain/viewerExport';
-import { Progress, Tags, download, report, saveFile, slug } from './common';
+import { Progress, SaveStatus, Tags, download, report, saveFile, slug, type SaveState } from './common';
 import { ItemPanel } from './ItemPanel';
 import { NodeCard, type AddKind } from './NodeCard';
 
@@ -11,9 +11,24 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [justAdded, setJustAdded] = useState<string | null>(null); // opens its panel ready for naming
+  const [saveState, setSaveState] = useState<SaveState>('idle');
+  const running = useRef(0); // saves in progress; the result is shown when the last one settles
+  const failed = useRef(false);
+  const hide = useRef<number>(undefined);
+  useEffect(() => () => clearTimeout(hide.current), []);
   /** Resolves to whether the change was saved; failures are reported here. */
-  const edit = (fn: (r: Roadmap) => Roadmap) =>
-    editRoadmap(roadmap.id, fn).then(() => true, (e) => { report(e); return false; });
+  async function edit(fn: (r: Roadmap) => Roadmap) {
+    clearTimeout(hide.current);
+    if (running.current++ === 0) failed.current = false;
+    setSaveState('saving');
+    const ok = await editRoadmap(roadmap.id, fn).then(() => true, (e) => { report(e); return false; });
+    if (!ok) failed.current = true;
+    if (--running.current === 0) {
+      setSaveState(failed.current ? 'error' : 'saved');
+      hide.current = window.setTimeout(() => setSaveState('idle'), failed.current ? 8000 : 2500);
+    }
+    return ok;
+  }
   const item = selected ? findItem(roadmap, selected) : undefined;
   // Closing or reopening the form drops abandoned tag input, so it can't be saved later by accident.
   useEffect(() => { tagsSaved.current = tagEdits.current; }, [editing]);
@@ -66,6 +81,7 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
         <button onClick={() => download([roadmap], `${slug(roadmap.title)}.roadmap.json`)}>Export</button>
         <button onClick={() => void exportPage('share')} title="A read-only copy of this roadmap as one web page; visitors mark their own progress">Export as web page</button>
         <button onClick={() => void exportPage('snapshot')} title="A read-only page that shows your progress as it is now (for example, to show how a project is going)">Export progress page</button>
+        <SaveStatus state={saveState} />
         <button className="danger end" onClick={remove}>Delete roadmap</button>
       </div>
       {editing ? (
@@ -113,7 +129,7 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
         <ItemPanel key={item.id} item={item} edit={edit} onClose={() => setSelected(null)} onOpen={setSelected}
           roadmapEditing={editing} startEditing={justAdded === item.id}
           kind={roadmap.nodes.some((n) => n.id === item.id) ? 'parent' : 'sub'}
-          onAdd={(k) => add(k, item.id)} move={canMove(roadmap, item.id)} />
+          onAdd={(k) => add(k, item.id)} move={canMove(roadmap, item.id)} saveState={saveState} />
       )}
     </>
   );
