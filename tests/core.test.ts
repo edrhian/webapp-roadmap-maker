@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto';
+import rawDoc from '../docs/llm-roadmap-prompt.md?raw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { isHeader, newHeader, newItem, newRoadmap, roadmapSchema, safeUrl, LIMITS, type Status } from '../src/domain/model';
 import { addNodeAfter, allTags, reorderById, canMove, hasTags, moveItem, addSubNode, parseTags, progress, reorderSubNodes, setCols, setNote } from '../src/domain/logic';
@@ -486,5 +487,21 @@ describe('linear layout (schema v4)', () => {
     r.nodes[0] = { ...r.nodes[0], note: 'hello', cols: 3 };
     const [back] = parseImport(exportJson([r]));
     expect([back.nodes[0].note, back.nodes[0].cols]).toEqual(['hello', 3]);
+  });
+});
+
+describe('LLM prompt document', () => {
+  const doc = rawDoc.replace(/\r\n/g, '\n'); // a Windows checkout may use CRLF
+  const example = /```json\n([\s\S]*?)\n```/.exec(doc)![1];
+  it('has an example the app imports', () => {
+    const { roadmaps } = parseBundle(example);
+    expect(roadmaps[0].nodes.map((n) => n.title)).toEqual(['Phase 1: Design', 'Define the scope', 'Phase 2: Build', 'Set up the project']);
+    expect(isHeader(roadmaps[0].nodes[0])).toBe(true);
+    expect(roadmaps[0].nodes[1].children).toHaveLength(2);
+  });
+  it('shows the same format in the prompt', () => {
+    const prompt = /````text\n([\s\S]*?)\n````/.exec(doc)![1];
+    const shown = /Format:\n(\{[\s\S]*?\n\})\n\nRules:/.exec(prompt)![1];
+    expect(parseBundle(shown).roadmaps[0].nodes).toHaveLength(2);
   });
 });

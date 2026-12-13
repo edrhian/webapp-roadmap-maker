@@ -15,11 +15,19 @@ export function Progress({ roadmap }: { roadmap: Roadmap }) {
   );
 }
 
+export type SaveState = 'idle' | 'saving' | 'saved' | 'error';
+const SAVE_TEXT: Record<SaveState, string> = { idle: '', saving: 'Saving…', saved: 'Saved ✓', error: 'Not saved' };
+
+/** What happened to the latest change. Always in the page (empty when idle), so screen readers announce updates. */
+export function SaveStatus({ state }: { state: SaveState }) {
+  return <span role="status" className={`savestate ${state}`}>{SAVE_TEXT[state]}</span>;
+}
+
 /** Native modal dialog: focus trapping and Escape come from the browser. */
-type DialogProps = { title: string; heading?: ReactNode; onClose: () => void; onDismiss?: () => void; children: ReactNode; side?: boolean };
+type DialogProps = { title: string; heading?: ReactNode; aside?: ReactNode; onClose: () => void; onDismiss?: () => void; children: ReactNode; side?: boolean };
 
 /** `side` dialogs also close on a click outside. `onDismiss` lets the owner confirm before closing. */
-export function Dialog({ title, heading, onClose, onDismiss = onClose, children, side }: DialogProps) {
+export function Dialog({ title, heading, aside, onClose, onDismiss = onClose, children, side }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (!ref.current!.open) ref.current!.showModal();
@@ -37,7 +45,7 @@ export function Dialog({ title, heading, onClose, onDismiss = onClose, children,
       // Both press and release must be outside, so a text selection dragged out doesn't close it.
       onPointerDown={(e) => { pressedOutside.current = outside(e); }}
       onClick={(e) => { if (side && pressedOutside.current && outside(e)) onDismiss(); }}>
-      <header>{heading ?? <h2>{title}</h2>}<button onClick={onDismiss}>Close</button></header>
+      <header>{heading ?? <h2>{title}</h2>}{aside}<button onClick={onDismiss}>Close</button></header>
       {children}
     </dialog>
   );
