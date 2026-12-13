@@ -71,8 +71,9 @@ launch, with 3-5 tasks per phase and sub-tasks where useful">
 ## Notes
 
 - To change an existing roadmap, export it (**Export** in the roadmap), give the assistant the file and ask for the
-  changes with the same rules; import the answer. In the import dialog choose **Keep both**: the answer usually keeps the
-  roadmap's id, so **Replace mine** would overwrite the original, including its progress.
+  changes with the same rules. The file holds your descriptions, notes, links and progress, and a hosted assistant
+  receives all of it, so remove anything private first or use a model you run yourself. Import the answer and choose **Keep both** in the import dialog: the answer usually
+  keeps the roadmap's id, so **Replace mine** would overwrite the original, including its progress.
 - The rules above are the same ones the app applies on import (`src/domain/model.ts`). The example below is checked
   by the tests (`npm test`), so this page stays correct when the format changes.
 
