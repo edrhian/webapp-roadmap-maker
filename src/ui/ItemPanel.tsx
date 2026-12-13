@@ -84,9 +84,13 @@ export function ItemPanel({ item, edit, onClose, onOpen, kind, roadmapEditing, s
     };
     if (!next.title) return setError('Title is required.');
     const patchFields: Patch = {};
-    if (next.title !== was.title) patchFields.title = next.title;
-    if (next.description !== was.description) patchFields.description = next.description;
-    const noteChanged = next.note !== was.note;
+    // The fields are compared with the opened values as the form shows them (single-line title, LF line breaks),
+    // so stored text the form reformats isn't mistaken for an edit.
+    const titleChanged = next.title !== was.title.replace(/[\r\n]/g, '').trim();
+    const descriptionChanged = next.description !== lf(was.description);
+    const noteChanged = next.note !== lf(was.note).trim();
+    if (titleChanged) patchFields.title = next.title;
+    if (descriptionChanged) patchFields.description = next.description;
     if (!Object.keys(patchFields).length && !noteChanged) { forget(form); setDirty(false); return; }
     void once(() => edit((r) => {
       const current = findItem(r, item.id);
@@ -96,7 +100,7 @@ export function ItemPanel({ item, edit, onClose, onOpen, kind, roadmapEditing, s
       }
       const out = Object.keys(patchFields).length ? updateItem(r, item.id, patchFields) : r;
       return noteChanged ? setNote(out, item.id, next.note) : out;
-    })).then((ok) => { if (ok) { opened.current = next; forget(form); setDirty(false); } });
+    })).then((ok) => { if (ok) { opened.current = { title: titleChanged ? next.title : was.title, description: descriptionChanged ? next.description : was.description, note: noteChanged ? next.note : was.note }; forget(form); setDirty(false); } });
   }
 
   const heading = editing ? (

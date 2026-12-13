@@ -1,7 +1,7 @@
 # Create a roadmap with an LLM
 
 Roadmap Maker can import a roadmap written by an AI assistant. Paste the prompt below into the assistant (ChatGPT,
-Claude, Gemini, a local model…), replace the last line with what you want, save the answer as a `.json` file and use
+Claude, Gemini, a local model…), replace the last line with what you want, save the answer as a `.json` file (if the assistant wrapped it in a code block, save only what is inside) and use
 **Import JSON** on the home page. Nothing in the file is run: the app checks it against its own rules and shows an
 error if something is wrong (paste the error back to the assistant and ask it to fix the file).
 
@@ -11,8 +11,8 @@ unless you ask for something else.
 ## The prompt
 
 ````text
-Create a learning/project roadmap as ONE JSON file for the app "Roadmap Maker". Answer with only a single JSON
-code block, no other text.
+Create a learning/project roadmap as ONE JSON file for the app "Roadmap Maker". Answer with only the raw JSON
+(no Markdown code fence, no other text).
 
 Format:
 {
@@ -71,7 +71,8 @@ launch, with 3-5 tasks per phase and sub-tasks where useful">
 ## Notes
 
 - To change an existing roadmap, export it (**Export** in the roadmap), give the assistant the file and ask for the
-  changes with the same rules; import the answer. Importing adds a new roadmap, it doesn't overwrite the old one.
+  changes with the same rules; import the answer. In the import dialog choose **Keep both**: the answer usually keeps the
+  roadmap's id, so **Replace mine** would overwrite the original, including its progress.
 - The rules above are the same ones the app applies on import (`src/domain/model.ts`). The example below is checked
   by the tests (`npm test`), so this page stays correct when the format changes.
 
