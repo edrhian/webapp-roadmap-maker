@@ -20,11 +20,11 @@ export function ViewPanel({ item, node, onClose, onOpen, onStatus }: Props) {
         </div>
       )}
       {!header && !onStatus && <p>Status: <strong>{item.status}</strong></p>}
-      {!header && (
+      {!header && item.description.trim() && (
         <section>
           <h3>Description</h3>
           {/* No raw HTML (react-markdown default) and no images, which could be used for tracking. */}
-          {item.description ? <Markdown skipHtml disallowedElements={['img']} components={{ a: ExternalLink }}>{item.description}</Markdown> : <p>No description.</p>}
+          <Markdown skipHtml disallowedElements={['img']} components={{ a: ExternalLink }}>{item.description}</Markdown>
         </section>
       )}
       {!header && item.resources.length > 0 && (

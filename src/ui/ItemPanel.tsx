@@ -151,11 +151,11 @@ export function ItemPanel({ item, edit, onClose, onOpen, kind, roadmapEditing, s
           <h3>Description</h3>
           <textarea form={formId} onInput={touchMain} readOnly={busy} name="description" aria-label="Description (Markdown)" rows={8} defaultValue={item.description} maxLength={LIMITS.text} />
         </div>
-      ) : (
+      ) : item.description.trim() && (
         <section>
           <h3>Description</h3>
           {/* No raw HTML (react-markdown default) and no images, which could be used for tracking. */}
-          {item.description ? <Markdown skipHtml disallowedElements={['img']} components={{ a: ExternalLink }}>{item.description}</Markdown> : <p>No description yet.</p>}
+          <Markdown skipHtml disallowedElements={['img']} components={{ a: ExternalLink }}>{item.description}</Markdown>
         </section>
       ))}
 
