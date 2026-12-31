@@ -175,7 +175,7 @@ export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: Index
             <form className="stack" onSubmit={create}>
               <input name="title" data-autofocus placeholder="Title" aria-label="Title" required maxLength={LIMITS.title} />
               <textarea name="description" rows={4} placeholder="Description (optional)" aria-label="Description" maxLength={LIMITS.text} />
-              <button className="primary">Create</button>
+              <button className="save">Create</button>
             </form>
           </Dialog>
         )}

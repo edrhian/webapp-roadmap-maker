@@ -50,7 +50,7 @@ Node.js is not on the PATH). Your roadmaps live in the browser, so none of this 
 
 ## Share a roadmap as a web page
 
-On a roadmap's page, "Export as web page" saves one `.roadmap.html` file: a read-only copy that needs neither this app
+On a roadmap's page, "Export…" then "Web page to share" saves one `.roadmap.html` file: a read-only copy that needs neither this app
 nor an install. Put it on any web site (for example GitHub Pages) or open it from disk. It shows the roadmap with its
 tags, notes, headers, sub-nodes, descriptions and resources. Visitors can open every node and mark nodes Done or
 Skipped for themselves: that progress is kept only in their own browser (per roadmap), starts empty whatever your own
@@ -59,7 +59,7 @@ page). "Import JSON" in the app accepts such a page too; the roadmap arrives as 
 network requests, has no editing and stores nothing else. It is locked down by its own Content-Security-Policy, and
 the roadmap text is shown as text only.
 
-**Progress page.** "Export progress page" saves a second kind of page, `.progress.html`, for showing how a project is going
+**Progress page.** "Export…" then "Progress page" saves a second kind of page, `.progress.html`, for showing how a project is going
 (for example, a roadmap of your own project that others can follow). It shows your progress as it is at the moment of
 the export, with the export date, and nothing in it can be changed: visitors can open nodes and read them, but they
 cannot mark anything and the page stores nothing in their browser (its theme button lasts for the visit only). It does not update by itself: export it again

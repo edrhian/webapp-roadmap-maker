@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { progress } from '../domain/logic';
 import { safeUrl, type Roadmap } from '../domain/model';
 import { exportParts, rawJson } from '../domain/transfer';
@@ -97,4 +97,14 @@ export function ExternalLink({ href, children }: { href?: string; children?: Rea
   if (!url) return <span>{children}</span>;
   // The real destination is always visible, so a friendly label can't disguise it.
   return <><a href={url} target="_blank" rel="noopener noreferrer">{children}</a> <small className="host">({new URL(url).host})</small></>;
+}
+
+/** Plain text in which http(s) addresses are links (shown with their host, like all links here). */
+export function Linkified({ text }: { text: string }) {
+  return <>{text.split(/(https?:\/\/[^\s<>"]+)/g).map((part, i) => {
+    if (i % 2 === 0) return part;
+    const trail = /[.,;:!?)\]]+$/.exec(part)?.[0] ?? ''; // punctuation after the address isn't part of it
+    const url = part.slice(0, part.length - trail.length);
+    return <Fragment key={i}><ExternalLink href={url}>{url}</ExternalLink>{trail}</Fragment>;
+  })}</>;
 }

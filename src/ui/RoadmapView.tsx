@@ -3,13 +3,22 @@ import { deleteRoadmap, editRoadmap } from '../data/db';
 import { addNodeAfter, addSubNode, canMove, findItem, moveItem, parseTags, updateItem } from '../domain/logic';
 import { LIMITS, isHeader, newHeader, newItem, type Item, type Roadmap, type Status } from '../domain/model';
 import { renderViewerHtml, type PageMode } from '../domain/viewerExport';
-import { Progress, SaveStatus, Tags, download, report, saveFile, slug, type SaveState } from './common';
+import { Dialog, Linkified, Progress, SaveStatus, Tags, download, report, saveFile, slug, type SaveState } from './common';
 import { ItemPanel } from './ItemPanel';
 import { NodeCard, type AddKind } from './NodeCard';
+
+type ExportKind = 'json' | PageMode;
+const EXPORTS: { kind: ExportKind; name: string; about: string }[] = [
+  { kind: 'json', name: 'Backup file (.json)', about: 'Everything in this roadmap, including your progress, to import again in this app or keep as a backup.' },
+  { kind: 'share', name: 'Web page to share (.html)', about: 'A read-only page that works without this app. Visitors mark their own progress; yours is not included.' },
+  { kind: 'snapshot', name: 'Progress page (.html)', about: 'A read-only page showing your progress as it is now, for example to show how a project is going.' },
+];
 
 export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [exporting, setExporting] = useState(false); // the export dialog
+  const [exportKind, setExportKind] = useState<ExportKind>('json');
   const [justAdded, setJustAdded] = useState<string | null>(null); // opens its panel ready for naming
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const running = useRef(0); // saves in progress; the result is shown when the last one settles
@@ -78,9 +87,7 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
       <div className="toolbar">
         <a className="button" href="#/">← All roadmaps</a>
         <button onClick={() => setEditing(!editing)} aria-pressed={editing}>{editing ? 'Change to view mode' : 'Change to edit mode'}</button>
-        <button onClick={() => download([roadmap], `${slug(roadmap.title)}.roadmap.json`)}>Export</button>
-        <button onClick={() => void exportPage('share')} title="A read-only copy of this roadmap as one web page; visitors mark their own progress">Export as web page</button>
-        <button onClick={() => void exportPage('snapshot')} title="A read-only page that shows your progress as it is now (for example, to show how a project is going)">Export progress page</button>
+        <button onClick={() => setExporting(true)}>Export…</button>
         <SaveStatus state={saveState} />
         <button className="danger end" onClick={remove}>Delete roadmap</button>
       </div>
@@ -96,9 +103,9 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
           <input name="title" aria-label="Roadmap title" defaultValue={roadmap.title} required maxLength={LIMITS.title} />
           <textarea name="description" aria-label="Roadmap description" defaultValue={roadmap.description} maxLength={LIMITS.text} />
           <input name="tags" aria-label="Tags (comma-separated)" placeholder="Tags, comma-separated (up to 10)" onChange={() => { tagEdits.current += 1; }} defaultValue={roadmap.tags.join(', ')} />
-          <button>Save title, description and tags</button>
+          <button className="save">Save title, description and tags</button>
         </form>
-      ) : (<><h1>{roadmap.title}</h1><p>{roadmap.description}</p><Tags tags={roadmap.tags} /></>)}
+      ) : (<><h1>{roadmap.title}</h1><p><Linkified text={roadmap.description} /></p><Tags tags={roadmap.tags} /></>)}
       <Progress roadmap={roadmap} />
 
       <ol className="path">
@@ -124,6 +131,29 @@ export function RoadmapView({ roadmap }: { roadmap: Roadmap }) {
         <p><button className="primary" onClick={() => void add('node', '')}>+ Add node</button></p>
       )}
       {!roadmap.nodes.length && !editing && <p>This roadmap is empty. Choose “Change to edit mode”, then “+ Add node”.</p>}
+
+      {exporting && (
+        <Dialog title="Export roadmap" onClose={() => setExporting(false)}>
+          <form onSubmit={(e) => {
+            e.preventDefault();
+            setExporting(false);
+            if (exportKind === 'json') download([roadmap], `${slug(roadmap.title)}.roadmap.json`);
+            else void exportPage(exportKind);
+          }}>
+            <fieldset className="exportopts">
+              <legend className="sr">Export type</legend>
+              {EXPORTS.map((o) => (
+                <label key={o.kind}>
+                  <input type="radio" name="export" checked={exportKind === o.kind} onChange={() => setExportKind(o.kind)} />
+                  <strong>{o.name}</strong>
+                  <small>{o.about}</small>
+                </label>
+              ))}
+            </fieldset>
+            <button className="save">Export</button>
+          </form>
+        </Dialog>
+      )}
 
       {item && (
         <ItemPanel key={item.id} item={item} edit={edit} onClose={() => setSelected(null)} onOpen={setSelected}

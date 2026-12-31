@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { findItem } from '../domain/logic';
 import { isHeader, type Roadmap, type RoadmapNode, type Status } from '../domain/model';
 import { exportJson, parseBundle } from '../domain/transfer';
-import { Progress, Tags, saveFile, slug } from '../ui/common';
+import { Linkified, Progress, Tags, saveFile, slug } from '../ui/common';
 import { NodeCard } from '../ui/NodeCard';
 import { ThemeToggle } from '../ui/ThemeToggle';
 import { applyMarks, applyPending, fitMarks, forRoadmap, hasUniqueIds, marksKey, noPending, parseMarks, pendingMark, pendingReset, stringifyMarks, type Marks, type Pending } from './marks';
@@ -77,7 +77,7 @@ function Snapshot({ base, source, date }: { base: Roadmap; source: string; date:
         <button onClick={() => saveFile(source, `${name}.progress.html`, 'text/html')}>Download HTML</button>
       </div>
       <h1>{base.title}</h1>
-      <p>{base.description}</p>
+      <p><Linkified text={base.description} /></p>
       <Tags tags={base.tags} />
       <Progress roadmap={base} />
       <p><small>{date ? `Progress as of ${date}. ` : ''}Read-only snapshot: it does not update by itself.</small></p>
@@ -138,7 +138,7 @@ function Viewer({ base, source }: { base: Roadmap; source: string }) {
         {marks.size > 0 && <button className="end" onClick={() => { if (confirm('Reset your progress on this roadmap?')) change(() => pendingReset()); }}>Reset my progress</button>}
       </div>
       <h1>{roadmap.title}</h1>
-      <p>{roadmap.description}</p>
+      <p><Linkified text={roadmap.description} /></p>
       <Tags tags={roadmap.tags} />
       <Progress roadmap={roadmap} />
       <p><small>
