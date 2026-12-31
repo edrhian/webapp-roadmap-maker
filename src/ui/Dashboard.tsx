@@ -94,7 +94,7 @@ export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: Index
       <div className="dashboard">
         <aside className="controls">
           <div className="actions">
-            <button className="primary" onClick={() => setCreating(true)}>Create new roadmap</button>
+            <button className="save" onClick={() => setCreating(true)}>Create new roadmap</button>
             <button onClick={() => fileInput.current!.click()}>Import JSON</button>
             <input ref={fileInput} type="file" accept=".json,application/json,.html,text/html" multiple hidden onChange={(e) => { void pick([...(e.target.files ?? [])]); e.target.value = ''; }} />
             <button disabled={!valid.length} onClick={() => download(valid, `roadmaps-backup-${new Date().toISOString().slice(0, 10)}.json`)}>Export all</button>
@@ -175,7 +175,7 @@ export function Dashboard({ valid, damaged }: { valid: Roadmap[]; damaged: Index
             <form className="stack" onSubmit={create}>
               <input name="title" data-autofocus placeholder="Title" aria-label="Title" required maxLength={LIMITS.title} />
               <textarea name="description" rows={4} placeholder="Description (optional)" aria-label="Description" maxLength={LIMITS.text} />
-              <button className="primary">Create</button>
+              <button className="save">Create</button>
             </form>
           </Dialog>
         )}

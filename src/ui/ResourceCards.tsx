@@ -39,7 +39,7 @@ function ResourceForm({ initial, submit, cancel, busy, track, gone }: {
       <textarea readOnly={busy} name="note" rows={2} placeholder="Note (optional)" aria-label="Resource note" maxLength={LIMITS.text} defaultValue={initial?.note} />
       {gone && <p role="alert">This resource was removed elsewhere (another tab?). Your text is kept here; it can't be saved. Copy it if you need it, then Cancel.</p>}
       <div className="toolbar">
-        <button className={initial ? 'primary' : undefined} disabled={busy || gone}>{initial ? 'Save resource' : 'Add resource'}</button>
+        <button className="save" disabled={busy || gone}>{initial ? 'Save resource' : 'Add resource'}</button>
         {cancel && <button type="button" disabled={busy} onClick={cancel}>Cancel</button>}
       </div>
     </form>

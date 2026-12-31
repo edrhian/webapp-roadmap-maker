@@ -107,7 +107,7 @@ export function ItemPanel({ item, edit, onClose, onOpen, kind, roadmapEditing, s
     <div className="titleform">
       <input form={formId} onInput={touchMain} readOnly={busy} name="title" aria-label="Title" data-autofocus={startEditing || undefined} defaultValue={item.title} maxLength={LIMITS.title}
         onFocus={(e) => { if (startEditing && !selectedOnce.current) { selectedOnce.current = true; e.currentTarget.select(); } }} />
-      <button form={formId} className="primary" disabled={busy || !dirty}>Save</button>
+      <button form={formId} className="save" disabled={busy || !dirty}>Save</button>
     </div>
   ) : undefined;
 
