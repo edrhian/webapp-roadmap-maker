@@ -20,7 +20,7 @@ export function ViewPanel({ item, node, onClose, onOpen, onStatus }: Props) {
         </div>
       )}
       {!header && !onStatus && <p>Status: <strong>{item.status}</strong></p>}
-      {!header && item.description && (
+      {!header && item.description.trim() && (
         <section>
           <h3>Description</h3>
           {/* No raw HTML (react-markdown default) and no images, which could be used for tracking. */}
