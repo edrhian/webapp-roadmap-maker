@@ -79,6 +79,7 @@ export function ResourceCards({ item, editing, busy, change, once, track, forget
     })).then((ok) => { if (ok) { forget(form); setOpened(null); } });
   }
 
+  if (!editing && !item.resources.length) return null; // nothing to show in view mode
   return (
     <>
       <h3>Resources</h3>
